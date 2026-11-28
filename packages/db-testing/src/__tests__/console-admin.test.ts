@@ -145,6 +145,8 @@ describe("ladder", () => {
       reason: "first time in this rule",
     });
     expect(lower.resolution).toBe("penalized");
+    // The admin's free-text reason stays staff-side (P7).
+    await expect(asUser(u, `select reason from public.moderation_actions where id = $1`, [lower.action_id])).rejects.toThrow(/permission denied/);
   });
 });
 
@@ -242,8 +244,13 @@ describe("message context", () => {
     expect(five.messages.map((m: J) => m.from)).toEqual(["other", "subject", "other", "subject", "other", "subject"]);
     expect(five.messages[5]).toMatchObject({ reported: true, media: [{ levels: { sex: 0 }, removed: false }] });
     expect(JSON.stringify(five)).not.toMatch(/secret|path|storage/);
+    // The other party (here the reporter) has no message id, and their content id finds nobody.
+    expect(five.messages.filter((m: J) => m.from === "other").map((m: J) => m.id)).toEqual([null, null, null]);
+    expect(await list(STAFF.admin, "user_search($1)", [ids[17]])).toEqual([]);
 
     await expect(call(STAFF.admin, "case_message_context($1, 15)", [c])).rejects.toThrow(/needs a reason/);
+    await expect(call(STAFF.admin, "case_message_context($1, 25, 'r')", [c])).rejects.toThrow(/10 at a time/);
+    await expect(call(STAFF.admin, "case_message_context($1, 12, 'r')", [c])).rejects.toThrow(/5, 15, 25/);
     const more = await call(STAFF.admin, "case_message_context($1, 15, 'pattern check')", [c]);
     expect(more.messages).toHaveLength(16);
     expect(await raw(`select reason from moderation.audit_log where action = 'case.message_context' and target_id = $1 and reason is not null`, [c])).toEqual([
@@ -272,6 +279,9 @@ describe("grouped decision and false report", () => {
     });
     expect(await raw(`select kind, subject_user_id, report_category from moderation.conduct_cases where id = $1`, [out.new_case_id])).toEqual([
       { kind: "report", subject_user_id: reporter, report_category: "false_reporting" },
+    ]);
+    expect(await raw(`select reason from moderation.audit_log where action = 'case.reveal_reporter' and target_id = $1`, [a])).toEqual([
+      { reason: "false_report decision" },
     ]);
   });
 });
@@ -313,48 +323,89 @@ describe("case_get", () => {
     }).toEqual(adminCaseView(rec));
     expect(JSON.stringify(view)).not.toMatch(/u\/a\.jpg|u\/b\.jpg|storage|path|reporter_id/);
 
-    await raw(`delete from public.media_items where post_id = $1`, [p]);
-    await raw(`delete from public.posts where id = $1`, [p]);
-    expect(await call(STAFF.admin, "case_get($1)", [c])).toMatchObject({ text: "the text", content: { kind: "post", deleted: true } });
+    // Deleted by its owner under a hold: kept and labelled; once released and purged: the snapshot.
+    const hold = await call<string>(STAFF.admin, "legal_hold_set('post', $1, 'evidence')", [p]);
+    await asUser(u, `delete from public.posts where id = $1`, [p]);
+    expect(await call(STAFF.admin, "case_get($1)", [c])).toMatchObject({ content: { deleted: false, deleted_by_owner: true } });
+    await call(STAFF.senior, "legal_hold_release($1, 'done')", [hold]);
+    await raw(`select moderation.purge_removed_media()`);
+    expect(await call(STAFF.admin, "case_get($1)", [c])).toMatchObject({
+      text: "the text",
+      content: { kind: "post", deleted: true, deleted_by_owner: false },
+    });
   });
 });
 
-describe("overturn link", () => {
-  it("restoring removed media voids its prohibited_media penalty and lifts the suspension", async () => {
-    const u = await user("uploader");
-    await strikes(u, 1);
-    const p = await post(u);
+describe("restored media goes back to an admin (security review P4/P9)", () => {
+  /** A reviewer's prohibited verdict through the review API; returns the media and its conduct case. */
+  async function prohibited(u: string) {
     const [m] = await raw<{ id: string }>(
-      `insert into public.media_items (post_id, uploader_id, storage_path, classification, classified_at)
-       values ($1, $2, 'x', 'removed', now()) returning id`,
-      [p, u]
+      `insert into public.media_items (post_id, uploader_id, storage_path, classification)
+       values ($1, $2, $3, 'pending_review') returning id`,
+      [await post(u), u, `${u}/x`]
     );
-    const [d] = await raw<{ id: string }>(
-      `insert into moderation.media_decisions (media_item_id, reviewer_id, prohibited_group, previous_classification)
-       values ($1, $2, 'sex', 'pending_review') returning id`,
-      [m!.id, STAFF.reviewer]
+    const [t] = await raw<{ id: string }>(
+      `insert into moderation.review_queue (reason, media_item_id, subject_user_id) values ('ai_medium_confidence', $1, $2) returning id`,
+      [m!.id, u]
     );
-    const [c] = await raw<{ id: string }>(
-      `insert into moderation.conduct_cases (kind, subject_user_id, post_id, media_decision_id)
-       values ('prohibited_media', $1, $2, $3) returning id`,
-      [u, p, d!.id]
-    );
-    const view = await call(STAFF.admin, "case_get($1)", [c!.id]);
-    expect(view).toMatchObject({ prohibited: { group: "sex" }, media: [{ id: m!.id, levels: null, removed: true }] });
-    const out = await decide(STAFF.admin, c!.id, { type: "ladder", rule_key: "prohibited_media" });
-    expect(await restriction(u)).toMatchObject({ state: "suspended", content_ref: { kind: "post", media: true } });
+    await call(STAFF.reviewer, "review_claim($1)", [t!.id]);
+    await call(STAFF.reviewer, `review_decide($1, '{"prohibited":"sex"}')`, [t!.id]);
+    const [c] = await raw<{ id: string }>(`select id from moderation.conduct_cases where kind = 'prohibited_media' and subject_user_id = $1`, [u]);
+    return { m: m!.id, c: c!.id };
+  }
+  /** The uploader's classification appeal, decided "not prohibited" by a second reviewer. */
+  async function restore(u: string, m: string) {
+    await asUser(u, `select public.appeal_classification($1, 'not prohibited')`, [m]);
+    const [t] = await raw<{ id: string }>(`select id from moderation.review_queue where media_item_id = $1 and reason = 'ai_classification_appeal'`, [m]);
+    await call(STAFF.reviewer2, "review_claim($1)", [t!.id]);
+    await call(STAFF.reviewer2, `review_decide($1, '{"levels":{"sex":0,"violence":0,"religion":0,"addictions":0}}')`, [t!.id]);
+  }
 
-    await db.asService((q) =>
-      q.query(
-        `update public.media_items set classification = 'general', sex_level = 0, violence_level = 0,
-                religion_level = 0, addictions_level = 0 where id = $1`,
-        [m!.id]
-      )
-    );
-    expect(await raw(`select appeal_status from public.moderation_actions where id = $1`, [out.action_id])).toEqual([{ appeal_status: "overturned" }]);
-    expect((await profile(u)).suspended_until).toBeNull();
-    expect(await raw(`select action from moderation.audit_log where action = 'penalty.void_media_restored' and target_id = $1`, [m!.id])).toHaveLength(1);
+  it("a ban stands until a senior admin decides the system-opened appeal", async () => {
+    const u = await user("restored-ban");
+    const { m, c } = await prohibited(u);
+    expect(await call(STAFF.admin, "case_get($1)", [c])).toMatchObject({ prohibited: { group: "sex" }, media: [{ id: m, levels: null, removed: true }] });
+    const out = await decide(STAFF.admin, c, { type: "direct", rule_key: "physical_threat" });
+    await restore(u, m);
+
+    expect((await profile(u)).account_status).toBe("banned");
+    const [ac] = await raw<J>(`select id, lane, appeal_note, pattern from moderation.conduct_cases where appeal_action_id = $1`, [out.action_id]);
+    expect(ac).toMatchObject({ lane: "appeals", appeal_note: "media restored on classification appeal", pattern: { system: true, media_restored: true, media_item_id: m } });
+    expect(await restriction(u)).toMatchObject({ state: "banned", appeal_state: "pending" });
+    await call(STAFF.admin, "case_take($1)", [ac!.id]);
+    await expect(call(STAFF.admin, "appeal_decide($1, 'overturn')", [ac!.id])).rejects.toThrow(/senior admin/);
+    await call(STAFF.admin, "case_release($1)", [ac!.id]);
+    await call(STAFF.senior, "case_take($1)", [ac!.id]);
+    await call(STAFF.senior, "appeal_decide($1, 'overturn')", [ac!.id]);
+    expect((await profile(u)).account_status).toBe("active");
+    expect(await raw(`select action from moderation.audit_log where action = 'penalty.media_restored_review' and target_id = $1`, [m])).toHaveLength(1);
   });
+
+  it("an appeal already pending is flagged, not duplicated; the suspension stands", async () => {
+    const u = await user("restored-appealed");
+    await strikes(u, 1);
+    const { m, c } = await prohibited(u);
+    const out = await decide(STAFF.admin, c, { type: "ladder", rule_key: "prohibited_media" });
+    expect(await restriction(u)).toMatchObject({ state: "suspended", content_ref: { kind: "post", media: true } });
+    const mine = await appeal(u, out.action_id);
+    await restore(u, m);
+    expect(await raw<J>(`select id, pattern ->> 'media_restored' as flag from moderation.conduct_cases where appeal_action_id = $1`, [out.action_id])).toEqual([
+      { id: mine, flag: "true" },
+    ]);
+    expect((await profile(u)).suspended_until).not.toBeNull();
+  });
+});
+
+it("overturning one action keeps text another standing action removed (P2)", async () => {
+  const u = await user("two-removals");
+  const p = await post(u, "bad");
+  const [c1, c2] = [await report(reporter, "post", p), await report(reporter, "post", p, "spam")];
+  await decide(STAFF.admin, c1, { type: "remove_content", rule_key: "spam" });
+  const a2 = await decide(STAFF.admin, c2, { type: "ladder", rule_key: "harassment", remove_content: true });
+  const ac = await appeal(u, a2.action_id);
+  await call(STAFF.admin, "case_take($1)", [ac]);
+  await call(STAFF.admin, "appeal_decide($1, 'overturn')", [ac]);
+  expect((await raw<J>(`select removed_at from public.posts where id = $1`, [p]))[0]!.removed_at).not.toBeNull();
 });
 
 describe("user page and audit log", () => {
