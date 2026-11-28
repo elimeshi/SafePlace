@@ -322,3 +322,12 @@ textarea.c-input{resize:vertical}
 .c-btn.holding{opacity:.7}
 .c-scrim.light{background:rgba(16,26,58,.25)}
 .c-dialog h2 .ic.ok{background:var(--c-success-soft);color:var(--c-success)}
+/* admin area */
+/* the dialog container takes focus on open (Dialog.tsx); the ring belongs on its controls */
+.desk .c-dialog:focus-visible,.desk .c-drawer:focus-visible{outline:none}
+.c-link-btn{background:none;border:0;padding:0;color:var(--c-primary);font-weight:700;margin-inline-start:8px}
+.c-chip{cursor:pointer}
+input.c-chip{font-size:13.5px}
+.c-table tbody tr[tabindex]{cursor:pointer}
+.c-btn.ghost.sm{text-decoration:none}
+.c-colside .c-muted a{color:var(--c-primary);font-weight:700;text-decoration:none}

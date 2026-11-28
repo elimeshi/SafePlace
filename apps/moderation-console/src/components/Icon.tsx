@@ -4,6 +4,7 @@
  * 24x24, currentColor stroke. Size comes from CSS (`.desk svg.i`) unless given.
  */
 const GLYPHS = {
+  up: '<path d="m18 15-6-6-6 6"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
   comment: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
   search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',

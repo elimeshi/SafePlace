@@ -20,10 +20,13 @@ const FIXTURES: Record<string, { session: boolean; me?: ConsoleMe; totp?: boolea
   // Review-area lab screens use the reviewer session (the default) except these two.
   rAsAdmin: { session: true, me: { ...senior, review_entered: true } },
   aEnterReview: { session: true, me: senior },
+  // Lab aCaseAppeal "permanent ban" kind: a plain admin meets the senior-only lock.
+  aCaseAppealBan: { session: true, me: { ...senior, role: "admin", display_name: "שמואל טל" } },
 };
 
 export function fixtureApi(name: string): ConsoleSessionApi {
-  const f = FIXTURES[name] ?? FIXTURES.reviewer!;
+  // Admin lab screens (a…) run as the lab's senior admin; review screens as the reviewer.
+  const f = FIXTURES[name] ?? (/^a[A-Z]/.test(name) ? FIXTURES.admin! : FIXTURES.reviewer!);
   return {
     hasSession: async () => f.session,
     me: async () => {

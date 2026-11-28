@@ -24,6 +24,7 @@ export function Dialog({
   icon,
   tone,
   wide,
+  width,
   light,
   footer,
   onClose,
@@ -33,6 +34,8 @@ export function Dialog({
   icon?: IconName;
   tone?: "dng" | "amb" | "ok";
   wide?: boolean;
+  /** A lab width other than the two classes (aMinors: 720). */
+  width?: number;
   /** Lighter scrim (lab rFeedback), the task stays readable behind it. */
   light?: boolean;
   footer?: ReactNode;
@@ -43,7 +46,7 @@ export function Dialog({
   const titleId = useId();
   return (
     <div className={`c-scrim${light ? " light" : ""}`} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className={`c-dialog${wide ? " wide" : ""}`}>
+      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className={`c-dialog${wide ? " wide" : ""}`} style={width ? { width } : undefined}>
         <h2 id={titleId}>
           {icon && (
             <span className={`ic${tone ? ` ${tone}` : ""}`}>

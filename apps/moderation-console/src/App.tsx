@@ -5,6 +5,10 @@ import type { NavKey } from "./components/Shell";
 import { shellCopy } from "./copy/shell";
 import { AuthRoute, SessionError } from "./pages/Auth";
 import { NoAccess, Placeholder } from "./pages/Placeholder";
+import { AuditPage } from "./pages/admin/AuditPage";
+import { CaseRoute } from "./pages/admin/CasePage";
+import { CasesPage } from "./pages/admin/CasesPage";
+import { UserRoute, UsersPage } from "./pages/admin/UserPage";
 import { EnterReview } from "./pages/review/EnterReview";
 import { HistoryPage } from "./pages/review/HistoryPage";
 import { QueuePage } from "./pages/review/QueuePage";
@@ -36,13 +40,8 @@ function Home() {
   return me ? <Navigate to={homePath(me)} replace /> : null;
 }
 
-// Placeholders until Task 14 (admin 8a) and milestone 8b fill them.
+// Placeholders until milestone 8b fills them.
 const ADMIN_PAGES: ReadonlyArray<readonly [string, NavKey | undefined, string]> = [
-  ["cases", "cases", shellCopy.nav.cases],
-  ["cases/:id", "cases", shellCopy.nav.cases],
-  ["users", "users", shellCopy.nav.users],
-  ["users/:id", "users", shellCopy.nav.users],
-  ["audit", "audit", shellCopy.nav.audit],
   ["reviewers", "reviewers", shellCopy.nav.reviewers],
   ["classifier", "classifier", shellCopy.nav.classifier],
   ["settings", "settings", shellCopy.nav.settings],
@@ -65,6 +64,11 @@ export function AppRoutes() {
           {/* 8a: the dashboard is 8b, so /admin opens the cases. */}
           <Route index element={<Navigate to="cases" replace />} />
           <Route path="enter-review" element={<EnterReview />} />
+          <Route path="cases" element={<CasesPage />} />
+          <Route path="cases/:id" element={<CaseRoute />} />
+          <Route path="users" element={<UsersPage />} />
+          <Route path="users/:id" element={<UserRoute />} />
+          <Route path="audit" element={<AuditPage />} />
           {ADMIN_PAGES.map(([path, nav, title]) => (
             <Route key={path} path={path} element={<Placeholder area="admin" nav={nav} title={title} />} />
           ))}
