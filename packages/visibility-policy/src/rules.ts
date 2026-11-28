@@ -379,12 +379,74 @@ export function resolveUploaderMediaState(
 }
 
 /**
+ * Whether the viewer may read counts at all (SQL: follower_count,
+ * following_count, group_member_count, family_space_member_count answer 0 or
+ * null otherwise). A banned session reads nothing (security review M2).
+ */
+export function canViewCounts(viewer: Viewer): boolean {
+  return !viewer.banned;
+}
+
+/**
  * Whether the viewer may be told how many members a Family Space has. A Family
  * Space is private to its members, so even its size is theirs only (a number,
  * never a list: invariant #5). SQL mirror: `public.family_space_member_count`.
  */
 export function canViewFamilySpaceMemberCount(viewer: Viewer, spaceId: string): boolean {
-  return viewer.familySpaceMemberships.has(spaceId);
+  return canViewCounts(viewer) && viewer.familySpaceMemberships.has(spaceId);
+}
+
+/**
+ * Whether the viewer may see a profile at all (SQL: profiles_select). A banned
+ * profile is hidden from everyone, its owner included; a deleted one from
+ * everyone but its owner; a block hides it both ways.
+ */
+export function canViewProfile(
+  viewer: Viewer,
+  target: { userId: string; banned: boolean; deleted: boolean }
+): boolean {
+  if (viewer.banned || target.banned) return false;
+  if (viewer.userId === target.userId) return true;
+  return !target.deleted && !viewer.blockedUsers.has(target.userId);
+}
+
+/** What a visibility decision about a direct message needs to know. */
+export interface MessageContext {
+  senderId: string;
+  /** The two participants of its conversation. */
+  participants: readonly [string, string];
+  senderBanned: boolean;
+  /** `removed_at`: an admin removed it. */
+  removed: boolean;
+  /** Kept under a legal hold after its sender deleted it. */
+  deletedByOwner: boolean;
+}
+
+/**
+ * Whether the viewer may read a message (SQL: messages_select_participant +
+ * messages_hidden): participants only; a removed message, a kept one, and a
+ * banned sender's are hidden from both parties.
+ */
+export function canViewMessage(viewer: Viewer, message: MessageContext): boolean {
+  return (
+    !viewer.banned &&
+    message.participants.includes(viewer.userId) &&
+    !message.senderBanned &&
+    !message.removed &&
+    !message.deletedByOwner
+  );
+}
+
+/** Whether the viewer may read a message request: its two parties, unless the sender is banned. */
+export function canViewMessageRequest(
+  viewer: Viewer,
+  request: { senderId: string; recipientId: string; senderBanned: boolean }
+): boolean {
+  return (
+    !viewer.banned &&
+    (viewer.userId === request.senderId || viewer.userId === request.recipientId) &&
+    !request.senderBanned
+  );
 }
 
 /** What a suspension stops: creating and editing content, not browsing, interacting, reporting or appealing. */

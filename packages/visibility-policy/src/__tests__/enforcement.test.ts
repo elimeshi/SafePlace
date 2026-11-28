@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   accountWriteAllowed,
+  canViewCounts,
+  canViewMessage,
+  canViewMessageRequest,
+  canViewProfile,
   canViewComment,
   canViewMedia,
   canViewPost,
@@ -9,6 +13,7 @@ import {
   resolveDefaultFilterSettings,
   resolveUploaderMediaState,
 } from "../rules";
+import type { MessageContext } from "../rules";
 import type { AccountState, ContentLevels, PostContext, Viewer, WriteAction } from "../types";
 
 function makeViewer(overrides: Partial<Viewer> = {}): Viewer {
@@ -110,6 +115,30 @@ describe("content its author deleted under a legal hold, and media whose parent 
     ["its row, to others", isMediaRowVisible(makeViewer(), media)],
   ];
   for (const [label, got] of cases) it(label, () => expect(got).toBe(false));
+});
+
+describe("canViewProfile / canViewMessage / canViewMessageRequest / canViewCounts (audit mirrors)", () => {
+  const me = makeViewer({ userId: "me", blockedUsers: new Set(["blocked"]) });
+  const msg = (o: Partial<MessageContext> = {}): MessageContext => ({
+    senderId: "x", participants: ["x", "me"], senderBanned: false, removed: false, deletedByOwner: false, ...o,
+  });
+  const cases: [string, boolean, boolean][] = [
+    ["profile: active", canViewProfile(me, { userId: "x", banned: false, deleted: false }), true],
+    ["profile: own, deleted", canViewProfile(me, { userId: "me", banned: false, deleted: true }), true],
+    ["profile: own, banned", canViewProfile(makeViewer({ userId: "me", banned: true }), { userId: "me", banned: true, deleted: false }), false],
+    ["profile: another's, deleted", canViewProfile(me, { userId: "x", banned: false, deleted: true }), false],
+    ["profile: blocked", canViewProfile(me, { userId: "blocked", banned: false, deleted: false }), false],
+    ["message: participant", canViewMessage(me, msg()), true],
+    ["message: not a participant", canViewMessage(me, msg({ participants: ["x", "y"] })), false],
+    ["message: removed", canViewMessage(me, msg({ removed: true })), false],
+    ["message: kept after delete", canViewMessage(me, msg({ deletedByOwner: true })), false],
+    ["message: banned sender", canViewMessage(me, msg({ senderBanned: true })), false],
+    ["request: recipient", canViewMessageRequest(me, { senderId: "x", recipientId: "me", senderBanned: false }), true],
+    ["request: banned sender", canViewMessageRequest(me, { senderId: "x", recipientId: "me", senderBanned: true }), false],
+    ["request: a third party", canViewMessageRequest(me, { senderId: "x", recipientId: "y", senderBanned: false }), false],
+    ["counts: banned viewer", canViewCounts(makeViewer({ banned: true })), false],
+  ];
+  for (const [label, got, want] of cases) it(label, () => expect(got).toBe(want));
 });
 
 describe("canViewMedia — removed (plan §2 fork 22)", () => {
