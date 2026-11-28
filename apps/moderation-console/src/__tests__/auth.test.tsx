@@ -61,3 +61,30 @@ it("a thrown verify shows the network error and frees the form", async () => {
   fireEvent.change(input, { target: { value: "654321" } });
   expect(screen.getByRole("button", { name: authCopy.mfa.submit })).toHaveProperty("disabled", false);
 });
+
+it("invite link: a 12+ character password typed twice, then updateUser, then 2FA enrolment", async () => {
+  const setPassword = vi.fn(async () => null);
+  const api = fakeApi(staff("senior_admin", { aal: "aal1" }), { hasVerifiedTotp: async () => false, setPassword });
+  renderAt("/login/set-password", api, <AppRoutes />);
+  const c = authCopy.setPassword;
+  const pw = await screen.findByLabelText(c.password);
+  const again = screen.getByLabelText(c.confirm);
+  const submit = screen.getByRole("button", { name: c.submit });
+  for (const [a, b] of [["short-pass1", "short-pass1"], ["long-enough-pass", "long-enough-pasS"]]) {
+    fireEvent.change(pw, { target: { value: a } });
+    fireEvent.change(again, { target: { value: b } });
+    fireEvent.submit(submit);
+    expect(submit).toHaveProperty("disabled", true);
+  }
+  expect(screen.getByText(c.mismatch)).toBeTruthy();
+  expect(setPassword).not.toHaveBeenCalled();
+  fireEvent.change(again, { target: { value: "long-enough-pass" } });
+  fireEvent.click(submit);
+  expect(await screen.findByRole("heading", { name: authCopy.enroll.title })).toBeTruthy();
+  expect(setPassword).toHaveBeenCalledWith("long-enough-pass");
+});
+
+it("an expired invite link shows the ask-for-a-new-invite card", async () => {
+  renderAt("/login/set-password", fakeApi(null, { linkSession: async () => "invalid_link" }), <AppRoutes />);
+  expect(await screen.findByRole("heading", { name: authCopy.invalidLink.title })).toBeTruthy();
+});

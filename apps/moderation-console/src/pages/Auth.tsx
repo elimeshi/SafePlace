@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Navigate, useLocation } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import type { AuthError, TotpEnrollment } from "../api/session";
 import { useSession, type SessionNotice } from "../auth/SessionContext";
 import { AUTH_PATH, returnPath } from "../auth/state";
@@ -261,6 +261,119 @@ export function SessionError() {
       <p>{c.body}</p>
       <Button variant="pri" icon="refresh" onClick={() => void refresh()}>
         {c.retry}
+      </Button>
+    </AuthCard>
+  );
+}
+
+/** The invite link could not give a session: expired or used (ask for a new one), or a transient failure (retry). */
+function LinkError({ code }: { code: AuthError }) {
+  const navigate = useNavigate();
+  if (code === "invalid_link") {
+    const c = authCopy.invalidLink;
+    return (
+      <AuthCard>
+        <h2>{c.title}</h2>
+        <p>{c.body}</p>
+        <Button variant="sec" onClick={() => navigate("/login", { replace: true })}>
+          {c.back}
+        </Button>
+      </AuthCard>
+    );
+  }
+  return (
+    <AuthCard>
+      <h2>{authCopy.sessionError.title}</h2>
+      <ErrorLine code={code} />
+      {/* The tokens are still in the URL, so a reload retries the pickup. */}
+      <Button variant="pri" icon="refresh" onClick={() => location.reload()}>
+        {authCopy.sessionError.retry}
+      </Button>
+    </AuthCard>
+  );
+}
+
+const MIN_PASSWORD = 12;
+
+/**
+ * `/login/set-password`, where bootstrap-staff's invite link lands: take the link's session,
+ * set a password, then the normal flow (2FA enrolment). Only an unenrolled staff session sees
+ * the form; any other state goes back through `/login`, which signs out a non-staff account.
+ */
+export function SetPasswordRoute() {
+  const { api, state, refresh } = useSession();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const c = authCopy.setPassword;
+  const [link, setLink] = useState<AuthError | "ok" | null>(null);
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [done, setDone] = useState(false);
+  const { busy, error, run } = useAction();
+  // One pickup per mount (StrictMode re-runs the effect): the link's tokens are single use.
+  const pickup = useRef<Promise<AuthError | null> | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    pickup.current ??= api.linkSession(window.location.href).catch(() => "network" as const);
+    void pickup.current.then(async (err) => {
+      if (!live) return;
+      // Tokens out of the address bar and history; a transient failure keeps them for the retry.
+      if (err !== "network" && err !== "rate_limited") navigate(pathname, { replace: true });
+      if (!err) await refresh();
+      if (live) setLink(err ?? "ok");
+    });
+    return () => {
+      live = false;
+    };
+  }, [api, navigate, pathname, refresh]);
+
+  const mismatch = confirm !== "" && confirm.length >= password.length && confirm !== password;
+  const valid = password.length >= MIN_PASSWORD && confirm === password;
+
+  if (!state || !link) return null;
+  if (link !== "ok") return <LinkError code={link} />;
+  if (state.step === "error") return <SessionError />;
+  if (done || state.step !== "enroll") return <Navigate to="/login" replace />;
+
+  const submit = () => {
+    if (!valid) return;
+    return run(async () => {
+      const err = await api.setPassword(password);
+      if (err === "invalid_link") setLink(err);
+      else if (!err) {
+        await refresh();
+        setDone(true);
+      }
+      return err;
+    });
+  };
+
+  return (
+    <AuthCard onSubmit={submit}>
+      <h2>{c.title}</h2>
+      <p>{c.body}</p>
+      {error && <ErrorLine code={error} />}
+      <Field
+        label={c.password}
+        type="password"
+        autoComplete="new-password"
+        autoFocus
+        hint={c.rule}
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+      />
+      <Field
+        label={c.confirm}
+        type="password"
+        autoComplete="new-password"
+        aria-invalid={mismatch}
+        hint={mismatch ? c.mismatch : undefined}
+        value={confirm}
+        onChange={(e) => setConfirm(e.target.value)}
+      />
+      <Button type="submit" variant="pri" disabled={busy || !valid}>
+        {c.submit}
       </Button>
     </AuthCard>
   );
