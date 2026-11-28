@@ -425,7 +425,7 @@ session):
 - **Pipeline:**
   - `complete_classification_job` and `fail_classification_job` set `lane` and
     `sla_due_at` on the tasks they file.
-  - `find_resolved_by_hash` ignores `removed` sources.
+  - ~~`find_resolved_by_hash` ignores `removed` sources.~~ (superseded 2026-11-28: `find_resolved_by_hash` matches `removed` sources and prefers them, so a re-upload of removed bytes stays removed; migration `20261122100350_enforcement_hardening` M5).
   - The dedupe copy of a decided item copies the reviewer's levels; that already holds,
     since the source row carries them.
 - **Scheduled** (pg_cron when present, guarded as in `20261020130100`):
@@ -513,16 +513,19 @@ so no existing policy is rewritten):
 ### 5.1 `apps/moderation-console` (ADR 0021)
 
 - **Stack:**
-  - Vite + React 18 + React DOM, TypeScript strict, React Router.
+  - Vite + React 19.1 + React DOM, TypeScript strict, React Router. (Planned as React
+    18; built on 19.1, the workspace React version shared with the mobile app.)
   - `@supabase/supabase-js` with `persistSession`; the MFA calls are `mfa.enroll`,
     `challenge` and `verify`.
   - `dir="rtl" lang="he"` on `<html>`.
 - **Reuse:** `@safeplace/design-tokens` (CSS variables generated from it),
   `@safeplace/shared-types`, `@safeplace/visibility-policy` (the staff rules, for UI
   defence-in-depth).
-- **New package `@safeplace/console-client`:** typed wrappers over the `console.*`
-  RPCs, the same pattern as `api-client`. Kept separate so the mobile app never
-  bundles staff calls.
+- **Typed RPC wrappers** live in the console itself:
+  `apps/moderation-console/src/api/{session,review,admin}.ts`. This is a lead decision
+  of 2026-11-28; the planned `@safeplace/console-client` package was dropped. The
+  mobile app never imports the console app, so staff calls never reach the phone
+  bundle. The phone's account calls are in `api-client` (`account.ts`).
 - **Components** are ported from `design-reference/components` (DOM already): Button,
   TextField, Checkbox, Toggle, Avatar (initials only, no avatar images in the console),
   Icon (Lucide).
@@ -538,7 +541,9 @@ so no existing policy is rewritten):
   - 8b: `/admin/reviewers`, `/admin/classifier`, `/admin/settings`, `/admin/staff`.
   - A reviewer hitting `/admin/*` gets the "no access" screen. The server refuses anyway.
 - **Media handling in the browser:**
-  - fetch a signed URL only for the claimed task;
+  - fetch media only for the claimed task, via a 60-second ticket
+    (`console.review_media_ticket`) and the pipeline's `GET /review/media` proxy;
+    never a storage path or a signed URL (ADR 0021 amendment 2026-11-28);
   - render in a `<canvas>` or `<img>` with CSS `filter: blur(28px) grayscale(1)` until
     revealed;
   - `draggable=false`, the context menu is blocked, `Cache-Control` honoured;
@@ -689,10 +694,10 @@ so no existing policy is rewritten):
    - policy rules (§4.5) with unit tests, then SQL mirrors, then parity;
    - `/visibility-audit` on every changed read path (posts, comments, profiles,
      media_items_visible, storage) and on every `console.*` RPC.
-3. **Pipeline touch-ups:** lane and SLA on filed tasks; dedupe ignores `removed`; the
+3. **Pipeline touch-ups:** lane and SLA on filed tasks; dedupe keeps `removed` bytes removed; the
    `bootstrap-staff` script; `purge_removed_media`.
-4. **`@safeplace/console-client`** with tests against PGlite through
-   `supabase-adapter`, as `api-client` does.
+4. **Console RPC wrappers** (`apps/moderation-console/src/api/*`, no separate
+   package, §5.1) with contract tests against PGlite through `supabase-adapter`.
 5. **`apps/moderation-console`:**
    - scaffold, tokens as CSS vars, ported components, copy modules;
    - login + MFA;

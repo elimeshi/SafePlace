@@ -23,7 +23,7 @@
 
 **Tech stack:**
 - Supabase (Postgres 15+, RLS, Storage, Auth MFA); PGlite + vitest for DB tests;
-- TypeScript strict; Vite 5 + React 18 + React Router 6 for the console;
+- TypeScript strict; Vite 5 + React 19.1 (the workspace React version) + React Router 6 for the console;
 - Expo / React Native for the 3 phone surfaces.
 
 **Source of truth:** the phase plan §2–§7 (decisions, model, data tier, clients,
@@ -209,7 +209,7 @@ Contents (phase plan §4.1):
   - `media_url_permitted` / `levels_visible` / `avatar_permitted` refuse `removed`,
     including for the uploader;
   - `media_levels_match_lifecycle` allows `removed`;
-  - `find_resolved_by_hash` ignores `removed` sources.
+  - ~~`find_resolved_by_hash` ignores `removed` sources.~~ (superseded 2026-11-28: `find_resolved_by_hash` matches `removed` sources and prefers them, so a re-upload of removed bytes stays removed; migration `20261122100350_enforcement_hardening` M5).
 
 **Tests:**
 - `enforcement.parity.test.ts`: for each `WriteAction` × {active, suspended, expired
@@ -411,19 +411,26 @@ pair; Pesach first day).
 
 - [ ] FAIL → implement → PASS → commit `feat(moderation): staff bootstrap and SLA pause seeding scripts`.
 
-### Task 10: `@safeplace/console-client`
+### Task 10: console RPC wrappers (contract tests)
 
-**Files:** `packages/console-client/{package.json,tsconfig.json,src/index.ts,src/review.ts,src/admin.ts,src/account.ts,src/__tests__/*.test.ts}`.
+**Lead decision (2026-11-28): no `@safeplace/console-client` package.**
+- The typed wrappers live in the console:
+  `apps/moderation-console/src/api/{session,review,admin}.ts`. Each one is an
+  interface the screens use, plus a Supabase implementation over
+  `supabase.schema('console').rpc(...)`.
+- The mobile app never imports the console app, so staff calls never reach the
+  phone bundle. A separate package would add nothing.
+- The account calls used by mobile (`getAccountRestriction`, `appealPenalty`) live
+  in `packages/api-client/src/account.ts` (Task 15).
 
-- Typed wrappers over every `console.*` RPC: `supabase.schema('console').rpc(...)`.
-- Errors map to `{code: 'forbidden'|'not_claimed'|'claim_expired'|'needs_senior'|'needs_reason'|'not_found'|'network'}`.
-- `account.ts` (used by mobile, so it lives in `api-client` instead):
-  `getAccountRestriction`, `appealPenalty`.
+**Remaining work: contract tests of the `src/api` wrappers against PGlite.**
+- Run them through `packages/db-testing` `supabase-adapter`, following the pattern
+  of `api-client-flows.test.ts`.
+- One happy path per wrapper.
+- Error mapping (forbidden, not claimed, claim expired, needs senior, needs
+  reason, not found, network) checked against the SQL error codes.
 
-**Tests:** against PGlite through `supabase-adapter` (pattern of
-`api-client-flows.test.ts`): one happy path per wrapper and error mapping.
-
-- [ ] FAIL → implement → PASS → commit `feat(console-client): typed console RPC wrappers`.
+- [ ] FAIL → implement → PASS → commit `test(console): contract tests of the console RPC wrappers`.
 
 ### Task 11: `apps/moderation-console` scaffold and shell
 
@@ -463,7 +470,9 @@ deactivated screen).
 lockExpired / error states), `rProhibited`, `rSkip`, `rFeedback`, `rHistory`,
 `rAsAdmin`, `aEnterReview` (lab).
 
-Media is fetched by signed URL (60 s) only for the claimed task. It renders with CSS
+Media is fetched only for the claimed task, through a 60-second ticket
+(`console.review_media_ticket`) redeemed by the pipeline's `GET /review/media` proxy
+(ADR 0021 amendment 2026-11-28); never a storage path or a signed URL. It renders with CSS
 blur+grayscale until revealed; `draggable=false`; the context menu is blocked; nothing
 goes to storage. Keyboard map per phase plan §5.1.
 

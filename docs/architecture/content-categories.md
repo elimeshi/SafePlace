@@ -35,11 +35,23 @@ answer. That text moves into the new rubric unchanged.
 - **Levels 1–2 are viewer-side filters.** Each user holds a maximum accepted
   level per group (`filter_settings.max_<group>_level`, 0–2). The upload is
   never blocked (invariant #1); the viewer decides what they see.
-- **Level 3 is prohibited content.** It never auto-publishes: the pipeline
-  files it for human review (`review_reason = 'ai_prohibited_content'`) and a
-  moderator removes it or re-levels it. There is no viewer setting that
-  opts into level 3. This is the one place the product says "no" to content
-  rather than "not for me", and it is a moderation rule, not a filter.
+- **Level 3 is prohibited content.** It never auto-publishes. The pipeline
+  files it for human review (`review_reason = 'ai_prohibited_content'`, lane
+  `urgent`). A reviewer then does one of two things (Phase 8a,
+  `console.review_decide`, `moderation-pipeline.md` §4.4):
+  - sets the four levels (0–2), and the item is published as filtered by them;
+  - marks it prohibited in `sex`, `violence` or `religion`. The item becomes
+    `removed`: hidden from everyone, the uploader shown "the media was
+    removed", the bytes kept 90 days for evidence.
+
+  A prohibited verdict also removes every SHA-256-identical copy. It opens a
+  `prohibited_media` conduct case for the decided item's uploader, and an admin
+  decides any penalty without seeing the image. One reviewer is enough. The
+  uploader may appeal, and a different reviewer decides the appeal.
+
+  There is no viewer setting that opts into level 3. This is the one place the
+  product says "no" to content rather than "not for me", and it is a moderation
+  rule, not a filter.
 
 ## 3. Defaults (invariants #3 and #4)
 
@@ -71,9 +83,10 @@ to avatars, and an unresolved avatar stays withheld (Eli, 2026-11-02).
 
 ## 5. Lifecycle vs. levels
 
-`media_items.classification` keeps its four values and its meaning as the
-**lifecycle** state (`unclassified` → `general` / `pending_review` /
-`contains_women`). The levels live beside it:
+`media_items.classification` is the **lifecycle** state (`unclassified` →
+`general` / `pending_review` / `contains_women`). Phase 8a added a fifth value,
+`removed`, for a prohibited verdict (ADR 0024). A removed row keeps all four
+levels or none. The levels live beside it:
 
 ```
 media_items.sex_level, violence_level, religion_level, addictions_level

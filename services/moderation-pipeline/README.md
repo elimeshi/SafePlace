@@ -55,7 +55,7 @@ Nothing here runs as a daemon. One HTTP request drains one batch.
 supabase start
 supabase db reset
 
-# 2. Point the worker at it (see .env.example for the full list)
+# 2. Point the worker at it (see the repo-root .env.example for the full list)
 export SUPABASE_URL=http://127.0.0.1:55321
 export SUPABASE_SERVICE_ROLE_KEY=<from `supabase status`>
 export MODERATION_WORKER_SECRET=dev-secret
@@ -72,6 +72,34 @@ that auto-approved would make a misconfigured deployment look healthy.
 To classify for real, set `VISION_MODEL_PROVIDER=anthropic` and
 `VISION_MODEL_API_KEY`. **Every image then costs money.** There is no
 confirmation step — the ceiling is whatever the queue holds.
+
+## The console's media proxy (Phase 8a)
+
+The same deployment serves the moderation console's review media (ADR 0021
+amendment 2026-11-28). `createHandlerFromEnv` routes `GET /review/media?ticket=<id>`
+to `src/review-media.ts`, and every other request to the drain.
+
+- The handler redeems the 60-second ticket with the service role
+  (`moderation.redeem_review_media_ticket`, which re-checks the reviewer's claim).
+- It streams the bytes with `Cache-Control: no-store, private`.
+- Every failure is a bare 404, and no storage path appears in any header or log.
+- Set `REVIEW_CONSOLE_ORIGIN` to the console's origin. It is the only origin
+  granted CORS; without it the console's browser fetch is refused.
+
+`pnpm dev` above only drains once. It does not serve the proxy.
+
+## Scripts (service role)
+
+```bash
+# The first staff account (or any staff account until the 8b invite handler):
+# creates or reuses the auth user and prints a one-time invite link
+SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... \
+  pnpm --filter @safeplace/moderation-pipeline bootstrap-staff <email> <reviewer|admin|senior_admin> [display name]
+
+# Shabbat and Yom Tov SLA pause windows for the next 12 months (re-runnable)
+SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... \
+  pnpm --filter @safeplace/moderation-pipeline seed-sla-pauses
+```
 
 ## Tuning without a deploy
 

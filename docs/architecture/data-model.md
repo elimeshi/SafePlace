@@ -104,8 +104,9 @@ don't let individual screens read denormalized copies of these flags.
 ### ModerationAction
 - `id`, `targetUserId`, `decidedByModeratorId`, `reason`, `ruleViolated`
 - `penaltyType`, `penaltyDuration`, `appealable: true`
-- `appealStatus`, `appealDecidedByModeratorId` (must differ from the original
-  decider — `07-moderation-spec.md` §6.3)
+- `appealStatus`, `appealDecidedByModeratorId` (`07-moderation-spec.md` §6.3;
+  since Phase 8 "different" applies to reviewers' media decisions only, see
+  the Phase 8 notes below)
 
 ## Notes for the Supabase implementation
 
@@ -181,3 +182,84 @@ migrations are authoritative):
   `can_share_internally`, `can_copy_external_link`, `feed_placement`,
   `can_suggest_user`, `post_publish_problem`.
 - Statuses, polls and tagging have no tables yet (out of Phase 4).
+
+## Phase 8a implementation notes (migrations `20261122100000` … `20261122100500`)
+
+Full behaviour is in `moderation-pipeline.md` §4–7a and `visibility-model.md`
+§4b. This section lists only the schema.
+
+**New schemas.**
+
+- **`staff`.** Closed to every client role; RLS on; not exposed.
+  - `staff.members(user_id → auth.users, display_name, role staff_role
+    reviewer|admin|senior_admin, active, invited_by, created_at,
+    deactivated_at)`;
+  - `staff.review_entries(user_id, session_id, acknowledged_at)`;
+  - guards `staff.current_role()` and `staff.require(min)`;
+  - service-role writes go through `moderation.staff_upsert_member`.
+- **`console`.** Functions only, exposed through PostgREST. It is the staff API,
+  with no tables.
+
+**New tables in `moderation`.** All are service-role only; staff read them
+through `console.*`.
+
+- `moderation_config`: one row holding the AI-answer mode, claim and case-lock
+  minutes, SLA minutes per lane, the at-risk ratio, `strike_days`, `ladder`,
+  `removed_media_hold_days`, `audit_retention_days` and `price_per_1k`.
+- `sla_pauses(starts_at, ends_at, label)`.
+- `rules(key, track ladder|direct, default_penalty, name_he, description_he)`.
+- `review_skips(task_id, reviewer_id, reason)`.
+- `media_decisions`: `media_item_id`, `task_id`, `reviewer_id`, `levels` or
+  `prohibited_group`, `previous_classification`, `previous_levels`,
+  `propagated_from`, `ai_levels`, `ai_mode`. It survives the media's purge (FKs
+  set null).
+- `conduct_cases`:
+  - `kind`, `lane`, `status`, `sla_due_at`;
+  - `subject_user_id`, `post_id` / `comment_id` / `message_id` (set null on
+    delete), `media_decision_id`;
+  - report fields, appeal fields, `pattern`;
+  - `taken_by`, `taken_until`, `resolution`;
+  - `content_snapshot jsonb`: the text at creation, with no media, cleared by the
+    purge after the hold.
+- `legal_holds`: exactly one of media / post / comment / message / user, plus
+  `reason`, `set_by`, `released_by`, `released_at`.
+- `authority_reports(case_id, agency, reported_on, reference, note,
+  recorded_by)`.
+- `audit_log`: `bigserial`, append-only, written through `moderation.audit()`.
+- `review_media_tickets(staff_user_id, session_id, task_id, media_item_id,
+  expires_at)`: the 60-second media tickets.
+
+**Changed tables.**
+
+- `moderation.review_queue` gains `lane`, `sla_due_at`, `claimed_by`,
+  `claimed_until`, `skip_count` and `stuck` (generated, `skip_count >= 2`).
+  `assigned_to` is dropped. Post, comment and message FKs now set null, so a task
+  follows its media and not the parent.
+- `moderation.classification_appeals` gains `decision_id`: the appealed
+  `media_decisions` row, null for an AI decision. The unique key is now (media,
+  appellant, decision).
+- `public.moderation_actions` gains `case_id`, `rule_key`, `strike_expires_at`,
+  `ends_at`, `content_ref`, `appeal_note`, `appeal_decided_at` and
+  `reduced_to_action_id`.
+  - Deciders reference `auth.users` (staff have no profile), `on delete
+    restrict`.
+  - The `appeal_different_moderator` constraint is dropped: two pairs of eyes
+    applies to reviewers' media decisions only.
+  - `authenticated` reads the user's own rows column-limited, without the decider
+    ids or the admin's `reason`.
+- `public.profiles.suspended_until`. A suspension is `suspended_until > now()`,
+  with no job.
+- `public.account_status` gains `banned`. The existing value `suspended` is left
+  unused.
+- `removed_at` and `deleted_by_owner_at` on `posts`, `comments` and `messages`.
+  Both are server-set only: `removed_at` is an admin's removal, and
+  `deleted_by_owner_at` marks a row its owner deleted while a legal hold covers
+  it.
+- `public.media_classification` gains `removed`.
+  `media_levels_match_lifecycle` allows a removed row to keep its levels or have
+  none.
+- `public.media_items.detached_at`: retained media whose parent was deleted.
+  `media_exactly_one_parent` allows zero parents only when detached.
+
+**Not built in 8a:** `moderation.abuse_signals` and the dashboards, settings and
+staff RPCs (8b).

@@ -23,7 +23,7 @@ material also need a record nobody can edit.
 - The uploader sees a neutral "the media was removed" placeholder on their own
   post (`resolveUploaderMediaState`). No appeal button until the Phase 7
   inbox. (§10 q3)
-- `find_resolved_by_hash` ignores `removed` sources.
+- `find_resolved_by_hash` ignores `removed` sources. (superseded 2026-11-28: `find_resolved_by_hash` matches `removed` sources and prefers them, so a re-upload of removed bytes stays removed; migration `20261122100350_enforcement_hardening` M5).
 
 **Bytes are kept 90 days, then purged.** `purge_removed_media()` runs daily;
 it deletes removed media past `removed_media_hold_days` that is not under a
