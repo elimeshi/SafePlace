@@ -7,12 +7,15 @@
   "scripts": {
     "dev": "tsx src/dev.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src eval",
+    "lint": "eslint src eval scripts",
     "test": "vitest run",
-    "eval": "tsx eval/run.ts"
+    "eval": "tsx eval/run.ts",
+    "bootstrap-staff": "tsx scripts/bootstrap-staff.ts",
+    "seed-sla-pauses": "tsx scripts/seed-sla-pauses.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.128.0",
+    "@hebcal/core": "^5.10.1",
     "@safeplace/api-client": "workspace:*",
     "@safeplace/shared-types": "workspace:*",
     "@safeplace/visibility-policy": "workspace:*",
