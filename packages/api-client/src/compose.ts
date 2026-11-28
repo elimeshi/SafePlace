@@ -79,8 +79,18 @@ export async function updateDraft(
   const row: Record<string, unknown> = {};
   if (patch.text !== undefined) row.text = patch.text;
   if (patch.locationTag !== undefined) row.location_tag = patch.locationTag;
-  const { error } = await supabase.from("posts").update(row).eq("id", postId);
-  if (error) throw new Error(`updateDraft: ${error.message}`);
+  await updatePostRow(supabase, postId, row, "updateDraft");
+}
+
+/**
+ * An update RLS filters out (a restrictive USING, e.g. a suspended author)
+ * matches zero rows and returns no error; make it one, so it is never mistaken
+ * for success. The message names RLS so the app maps it to the blocked sheet.
+ */
+async function updatePostRow(supabase: SupabaseClient, postId: string, row: Record<string, unknown>, fn: string): Promise<void> {
+  const { data, error } = await supabase.from("posts").update(row).eq("id", postId).select("id");
+  if (error) throw new Error(`${fn}: ${error.message}`);
+  if (!data || data.length === 0) throw new Error(`${fn}: no row updated (row-level security or no such draft)`);
 }
 
 /** Insert media rows (unclassified) on the draft; the insert trigger enqueues classification. */
@@ -132,8 +142,7 @@ export async function pollUploaderMedia(
  * audience set, membership, source consistency and quote permission here.
  */
 export async function publishDraft(supabase: SupabaseClient, postId: string): Promise<void> {
-  const { error } = await supabase.from("posts").update({ status: "published" }).eq("id", postId);
-  if (error) throw new Error(`publishDraft: ${error.message}`);
+  await updatePostRow(supabase, postId, { status: "published" }, "publishDraft");
 }
 
 /** Remove one of your own media items (the notice's "Remove media"). */

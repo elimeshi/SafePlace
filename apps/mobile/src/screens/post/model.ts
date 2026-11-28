@@ -1,6 +1,6 @@
 import type { Comment, CommentCursor, CommentThread, MediaView } from "@safeplace/api-client";
 import { resolveUploaderMediaViews } from "@safeplace/api-client";
-import type { ContentGroup, Gender } from "@safeplace/visibility-policy";
+import { resolveUploaderMediaState, type ContentGroup, type Gender } from "@safeplace/visibility-policy";
 
 /**
  * Pure view-model helpers for the single-post screen. No visibility decision is
@@ -144,17 +144,20 @@ export interface MediaPresentation {
   url?: string;
   /** Another viewer's still-unclassified media: a neutral "processing" placeholder instead of the filtered one. */
   processing?: boolean;
+  /** The author's own removed media: the neutral "the media was removed" placeholder (plan §5.2). */
+  removed?: boolean;
 }
 
 /**
  * First media item as the card shows it. `filtered` is the API's resolved
  * answer (a filtered item never has a path); this only maps it.
  */
-export function presentMedia(media: MediaView[], isAuthor: boolean): MediaPresentation {
+export function presentMedia(media: MediaView[], isAuthor: boolean, gender?: Gender): MediaPresentation {
   const m = media[0];
   if (!m) return { kind: "none" };
   if (m.filtered || !m.url) {
-    return { kind: "filtered", processing: !isAuthor && m.classification === "unclassified" };
+    const removed = isAuthor && gender !== undefined && resolveUploaderMediaState(m.classification, m.levels, gender) === "removed";
+    return { kind: "filtered", processing: !isAuthor && m.classification === "unclassified", removed };
   }
   return { kind: "image", url: m.url };
 }

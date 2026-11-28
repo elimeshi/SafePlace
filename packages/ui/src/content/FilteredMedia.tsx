@@ -2,7 +2,7 @@ import { Text, View } from "react-native";
 import { feedGradients } from "@safeplace/design-tokens";
 import { GradientFill } from "../foundation/GradientFill";
 import { theme } from "../theme";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 import { contentCopy } from "./copy";
 import { FILTERED_DEFAULT_HEIGHT, resolveFilteredStyle } from "./FilteredMedia.styles";
 
@@ -11,6 +11,8 @@ export interface FilteredMediaProps {
   /** Hebrew defaults, prop-overridable per ADR 0007. Pass `hint={null}` to drop it (comment media). */
   label?: string;
   hint?: string | null;
+  /** `eye` for filtered media; `eye-off` for the uploader's removed media (same frame, Phase 8 plan §5.2). */
+  icon?: IconName;
 }
 
 /**
@@ -22,12 +24,13 @@ export function FilteredMedia({
   height = FILTERED_DEFAULT_HEIGHT,
   label = contentCopy.filteredLabel,
   hint = contentCopy.filteredHint,
+  icon = "eye",
 }: FilteredMediaProps) {
   const s = resolveFilteredStyle(height);
   return (
     <GradientFill gradient={feedGradients.filteredPanel} style={s.container}>
       <View style={s.eye}>
-        <Icon name="eye" size={s.eyeIconSize} color={theme.colors.primary} />
+        <Icon name={icon} size={s.eyeIconSize} color={theme.colors.primary} />
       </View>
       <Text style={s.label}>{label}</Text>
       {hint ? <Text style={s.hint}>{hint}</Text> : null}
