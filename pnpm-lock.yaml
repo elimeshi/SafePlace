@@ -231,6 +231,9 @@ importers:
         specifier: workspace:*
         version: link:../visibility-policy
     devDependencies:
+      '@safeplace/moderation-console':
+        specifier: workspace:*
+        version: link:../../apps/moderation-console
       '@supabase/supabase-js':
         specifier: ^2.45.0
         version: 2.110.2
