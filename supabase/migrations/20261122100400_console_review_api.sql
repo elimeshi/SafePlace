@@ -16,12 +16,12 @@
 --
 -- Media access is the claim, not the blur. A task is claimed for
 -- moderation_config.claim_minutes; the claim is derived from claimed_until
--- (claimable when null or past), so no sweeper runs. Only the holder of an
--- active claim gets the storage path, and the storage.objects SELECT policy
--- below lets a staff caller sign an object only under that same claim.
--- (Signed-URL lifetime is set by the client; RLS is evaluated at signing time
--- and cannot see the requested expiry, so the policy bounds signing to the
--- claim window, not to 60 s.)
+-- (claimable when null or past), so no sweeper runs. Reviewers never see a
+-- storage path or a signed URL (ADR 0021 amendment 2026-11-28): the path
+-- starts with the uploader's id, and a signed URL is a bearer link of any
+-- lifetime. The holder of an active claim gets a 60-second ticket instead,
+-- which the pipeline service's media proxy redeems (service role) while that
+-- claim is still active, and streams the bytes with no-store.
 --
 -- Tasks are per media item, but the reviewer works per parent content (lab
 -- rTaskMulti: "image 2 of 3", one decision per image). The list shows one row
@@ -30,20 +30,31 @@
 -- Position in a group is upload order (created_at, id): media rows carry no
 -- position of their own.
 --
--- Two pairs of eyes (fork 7): a classification appeal is refused, at claim and
--- at decide, to anyone who already decided that media item
--- (moderation.media_decisions). Mirror of canDecideReviewTask.
+-- Two pairs of eyes (fork 7), at claim and at decide; the SHA-256 set (the item
+-- and its identical copies) counts as one image. A reviewer who decided any
+-- copy is refused (a) every classification appeal in the set, and (b) every
+-- task in the set once an appeal was filed in it after their decision, pending
+-- or decided, so they can neither take the appeal nor undo its outcome
+-- through a copy. Mirror of canDecideReviewTask (priorDeciders).
 --
 -- Decide (§3.3, fork 19): the verdict is written to the item and to every
 -- SHA-256-identical copy, one media_decisions row each (copies carry
 -- propagated_from), and closes the copies' open tasks. Open classification
 -- appeals are never closed by propagation: they wait for their own, different
--- reviewer. A prohibited verdict removes every copy and opens a
+-- reviewer. A `removed` copy is left as it is, except when the decided task is
+-- the appeal of a removed item (the overturn path), and a removed item itself
+-- changes only through that appeal. A prohibited verdict removes every copy
+-- and opens a
 -- `prohibited_media` conduct case for this task's uploader only, and only when
 -- the item was not already removed (an upheld appeal opens no second case).
 --
--- A private message's text is withheld from reviewers until Eli rules (fork 10
--- covered post and comment text only); mirror of reviewerTaskView.
+-- A private message's text, and the reporter's note on one (it may quote the
+-- message), are withheld from reviewers until Eli rules (fork 10 covered post
+-- and comment text only); mirror of reviewerTaskView.
+--
+-- Changes in one task are made under one ordered lock of the whole sibling set
+-- (claim) or SHA-256 set (decide: media rows, then their tasks), so two
+-- reviewers working on overlapping sets serialise instead of deadlocking.
 --
 -- console.me() is the console's session probe. It deliberately skips
 -- staff.require: the login flow calls it at aal1 to route to the MFA step and
@@ -54,7 +65,6 @@
 create schema console;
 revoke all on schema console from public;
 grant usage on schema console to authenticated;
-alter default privileges in schema console revoke execute on functions from public;
 
 -- --- private helpers (not callable by any client role) -------------------------
 
@@ -133,16 +143,32 @@ create function moderation.review_context(p_media_item_id uuid)
    where m.id = p_media_item_id;
 $$;
 
--- Two pairs of eyes: the caller decided this media before and the task is an
--- appeal of that decision. AI decisions and reports: any reviewer may decide.
+-- The item and its SHA-256-identical copies.
+create function moderation.media_sha_set(p_media_item_id uuid)
+  returns setof uuid language sql stable set search_path = '' as $$
+  select s.id
+    from public.media_items m
+    join public.media_items s
+      on s.id = m.id or (m.content_sha256 is not null and s.content_sha256 = m.content_sha256)
+   where m.id = p_media_item_id;
+$$;
+
+-- Two pairs of eyes over the SHA-256 set (see header). AI decisions and
+-- reports nobody appealed: any reviewer may decide.
 create function moderation.review_is_prior_decider(p_task moderation.review_queue)
   returns boolean language sql stable set search_path = '' as $$
-  select p_task.reason = 'ai_classification_appeal'
-     and exists (
-       select 1 from moderation.media_decisions d
-        where d.media_item_id = p_task.media_item_id
-          and d.reviewer_id = auth.uid()
-     );
+  with mine as (
+    select min(d.created_at) as first_at
+      from moderation.media_decisions d
+     where d.reviewer_id = auth.uid()
+       and d.media_item_id in (select moderation.media_sha_set(p_task.media_item_id))
+  )
+  select mine.first_at is not null
+     and (p_task.reason = 'ai_classification_appeal'
+          or exists (select 1 from moderation.classification_appeals a
+                      where a.media_item_id in (select moderation.media_sha_set(p_task.media_item_id))
+                        and a.created_at > mine.first_at))
+    from mine;
 $$;
 
 -- The task row, locked, when the caller holds its active claim.
@@ -176,6 +202,7 @@ revoke all on function
   staff.review_entered(),
   staff.require_review_entry(),
   moderation.media_siblings(uuid),
+  moderation.media_sha_set(uuid),
   moderation.review_context(uuid),
   moderation.review_is_prior_decider(moderation.review_queue),
   moderation.review_claimed_task(uuid),
@@ -214,10 +241,14 @@ end;
 $$;
 
 -- --- list (no text, no media) ----------------------------------------------------------
--- One row per parent content, represented by its lowest-position open task;
--- media_open counts the group's open tasks. Per caller, tasks they skipped and
--- appeals of their own decision are left out before grouping (they could not
--- claim either). Urgent first, then by deadline.
+-- One row per parent content. `id` is its lowest-position open task (the one
+-- to claim); the rest describes the whole group, so an urgent task on image 3
+-- is not hidden behind image 1: lane, reason and report_category come from the
+-- most urgent task, sla_due_at is the earliest deadline, is_appeal / stuck /
+-- claimed / claimed_by_me hold when any task does. media_open counts the
+-- group's open tasks. Per caller, tasks they skipped and tasks two pairs of
+-- eyes keeps from them are left out before grouping (they could not claim
+-- either). Urgent first, then by deadline.
 create function console.review_list(p_lane moderation.lane default null, p_include_stuck boolean default true)
   returns table (
     id uuid, lane moderation.lane, reason moderation.review_reason, created_at timestamptz,
@@ -248,20 +279,21 @@ begin
        and (p_include_stuck or not q.stuck)
        and not exists (select 1 from moderation.review_skips s where s.task_id = q.id and s.reviewer_id = auth.uid())
        and not moderation.review_is_prior_decider(q)
-  ), g as (
-    select v.*,
-           row_number() over (partition by v.t_parent order by v.t_pos, v.t_sla, v.t_id) as rn,
-           (count(*) over (partition by v.t_parent))::int as t_open
-      from v
   )
-  select g.t_id, g.t_lane, g.t_reason, g.t_created, g.t_sla, g.t_context, g.t_media, g.t_open,
-         g.t_category, g.t_reason = 'ai_classification_appeal', g.t_stuck, g.t_skips,
-         coalesce(g.t_until > now(), false),
-         coalesce(g.t_by = auth.uid() and g.t_until > now(), false),
-         case when g.t_by = auth.uid() and g.t_until > now() then g.t_until end
-    from g
-   where g.rn = 1
-   order by g.t_lane = 'urgent' desc, g.t_sla, g.t_id;
+  select g.* from (
+  select (array_agg(v.t_id order by v.t_pos, v.t_sla, v.t_id))[1] as g_id,
+         (array_agg(v.t_lane order by v.t_lane = 'urgent' desc, v.t_sla, v.t_id))[1] as g_lane,
+         (array_agg(v.t_reason order by v.t_lane = 'urgent' desc, v.t_sla, v.t_id))[1],
+         min(v.t_created), min(v.t_sla) as g_sla, min(v.t_context), max(v.t_media), count(*)::int,
+         (array_agg(v.t_category order by v.t_lane = 'urgent' desc, v.t_sla, v.t_id))[1],
+         bool_or(v.t_reason = 'ai_classification_appeal'), bool_or(v.t_stuck), max(v.t_skips),
+         bool_or(coalesce(v.t_until > now(), false)),
+         bool_or(coalesce(v.t_by = auth.uid() and v.t_until > now(), false)),
+         max(v.t_until) filter (where v.t_by = auth.uid() and v.t_until > now())
+    from v
+   group by v.t_parent
+  ) g
+   order by g.g_lane = 'urgent' desc, g.g_sla, g.g_id;
 
   get diagnostics v_count = row_count;
   perform moderation.audit(auth.uid(), staff.current_role()::text, 'review.list', null, null,
@@ -280,6 +312,13 @@ begin
   perform staff.require('reviewer');
   perform staff.require_review_entry();
 
+  -- One ordered lock over the whole sibling set before any check or change.
+  perform 1 from moderation.review_queue t
+   where t.media_item_id in (
+           select s.media_item_id from moderation.media_siblings(
+             (select r.media_item_id from moderation.review_queue r where r.id = p_task_id)) s)
+   order by t.id
+     for update;
   select * into q from moderation.review_queue where id = p_task_id for update;
   if not found or q.media_item_id is null then
     raise exception 'task not found' using errcode = 'P0002';
@@ -294,7 +333,7 @@ begin
     raise exception 'you skipped this task' using errcode = '42501';
   end if;
   if moderation.review_is_prior_decider(q) then
-    raise exception 'two pairs of eyes: an appeal goes to a different reviewer' using errcode = '42501';
+    raise exception 'two pairs of eyes: this image needs a different reviewer' using errcode = '42501';
   end if;
 
   v_until := now() + make_interval(mins => (select c.claim_minutes from moderation.moderation_config c));
@@ -346,8 +385,11 @@ $$;
 -- field so no identity column can leak; plus lane, SLA, claim and the media
 -- ids (never a path). aiLevels only in mode `shown`.
 -- siblings: every media item of the parent in position order, with state
--- `mine` (the caller holds an open task on it; taskId set), `unavailable` (an
--- open task the caller does not hold) or `decided` (nothing open on it).
+-- `mine` (the caller holds an open task on it; taskId set), `claimable` (an
+-- open task nobody holds that the caller may take, e.g. a report that arrived
+-- after the claim; review_claim on any held task picks it up), `unavailable`
+-- (open, but held by someone else, skipped by the caller or barred by two
+-- pairs of eyes) or `decided` (nothing open on it).
 create function console.review_get(p_task_id uuid)
   returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -370,7 +412,7 @@ begin
     'uploaderLabel', 'A',
     'reporterLabel', case when q.reporter_id is null then null else 'B' end,
     'reportCategory', q.report_category,
-    'reporterNote', q.reporter_note,
+    'reporterNote', case when ctx.context_kind = 'message' then null else q.reporter_note end,
     'uploaderNote', (select a.note from moderation.classification_appeals a where a.review_queue_id = q.id limit 1),
     'lane', q.lane,
     'slaDueAt', q.sla_due_at,
@@ -383,6 +425,13 @@ begin
       select coalesce(jsonb_agg(jsonb_build_object(
                'taskId', mine.id, 'mediaId', s.media_item_id, 'position', s.pos,
                'state', case when mine.id is not null then 'mine'
+                             when exists (select 1 from moderation.review_queue t
+                                           where t.media_item_id = s.media_item_id and t.status <> 'resolved'
+                                             and (t.claimed_until is null or t.claimed_until <= now())
+                                             and not exists (select 1 from moderation.review_skips k
+                                                              where k.task_id = t.id and k.reviewer_id = auth.uid())
+                                             and not moderation.review_is_prior_decider(t))
+                             then 'claimable'
                              when exists (select 1 from moderation.review_queue t
                                            where t.media_item_id = s.media_item_id and t.status <> 'resolved')
                              then 'unavailable' else 'decided' end
@@ -404,39 +453,97 @@ begin
 end;
 $$;
 
--- --- media path and reveal telemetry --------------------------------------------------------------
-create function console.review_media_path(p_task_id uuid, p_media_item_id uuid)
-  returns text language plpgsql security definer set search_path = '' as $$
+-- --- media ticket and reveal telemetry ------------------------------------------------------------
+-- One row per media open: a 60-second bearer ticket the media proxy redeems.
+create table moderation.review_media_tickets (
+  id uuid primary key default gen_random_uuid(),
+  staff_user_id uuid not null references auth.users (id) on delete cascade,
+  session_id text,
+  task_id uuid not null references moderation.review_queue (id) on delete cascade,
+  media_item_id uuid not null references public.media_items (id) on delete cascade,
+  expires_at timestamptz not null default now() + interval '60 seconds',
+  created_at timestamptz not null default now()
+);
+create index idx_review_media_tickets_expiry on moderation.review_media_tickets (expires_at);
+alter table moderation.review_media_tickets enable row level security;
+revoke all on moderation.review_media_tickets from public, anon, authenticated;
+grant select, delete on moderation.review_media_tickets to service_role;
+
+-- p_media_item_id may be any media of the task's parent on which the caller
+-- also holds an active claim (one image of a multi-image post at a time).
+create function console.review_media_ticket(p_task_id uuid, p_media_item_id uuid)
+  returns uuid language plpgsql security definer set search_path = '' as $$
 declare
   q moderation.review_queue;
-  v_path text;
+  v_task uuid;
+  v_ticket uuid;
 begin
   perform staff.require('reviewer');
   perform staff.require_review_entry();
   q := moderation.review_claimed_task(p_task_id);
-  if q.media_item_id is distinct from p_media_item_id then
-    raise exception 'media not in this task' using errcode = '42501';
+  select t.id into v_task
+    from moderation.review_queue t
+   where t.media_item_id = p_media_item_id
+     and t.media_item_id in (select s.media_item_id from moderation.media_siblings(q.media_item_id) s)
+     and t.status <> 'resolved' and t.claimed_by = auth.uid() and t.claimed_until > now()
+   order by t.id = q.id desc, t.id
+   limit 1;
+  if v_task is null then
+    raise exception 'media not in your claim' using errcode = '42501';
   end if;
-  select m.storage_path into v_path from public.media_items m where m.id = p_media_item_id;
-  perform moderation.audit(auth.uid(), staff.current_role()::text, 'review.media_open', 'review_task', q.id::text,
+
+  delete from moderation.review_media_tickets where expires_at <= now(); -- opportunistic purge
+  insert into moderation.review_media_tickets (staff_user_id, session_id, task_id, media_item_id)
+  values (auth.uid(), auth.jwt() ->> 'session_id', v_task, p_media_item_id)
+  returning id into v_ticket;
+  perform moderation.audit(auth.uid(), staff.current_role()::text, 'review.media_open', 'review_task', v_task::text,
                            jsonb_build_object('media_item_id', p_media_item_id), null);
-  return v_path;
+  return v_ticket;
 end;
 $$;
 
--- Best-effort UI telemetry: the blur is a wellbeing measure, not access control.
+-- The media proxy's lookup (service role only). A row only while the ticket is
+-- unexpired, its holder is still active staff (an admin also still has that
+-- session's review entry) and still holds an active claim on the task;
+-- otherwise nothing, with no reason given. Reusable until expiry, so an <img>
+-- may refetch.
+create function moderation.redeem_review_media_ticket(p_ticket uuid)
+  returns table (storage_path text, content_type text)
+  language sql stable set search_path = '' as $$
+  select m.storage_path, m.content_type
+    from moderation.review_media_tickets k
+    join staff.members sm on sm.user_id = k.staff_user_id and sm.active
+    join moderation.review_queue t on t.id = k.task_id
+    join public.media_items m on m.id = k.media_item_id and m.id = t.media_item_id
+   where k.id = p_ticket
+     and k.expires_at > now()
+     and t.status <> 'resolved'
+     and t.claimed_by = k.staff_user_id
+     and t.claimed_until > now()
+     and (sm.role = 'reviewer'
+          or exists (select 1 from staff.review_entries e
+                      where e.user_id = k.staff_user_id and e.session_id = k.session_id));
+$$;
+revoke all on function moderation.redeem_review_media_ticket(uuid) from public, anon, authenticated;
+grant execute on function moderation.redeem_review_media_ticket(uuid) to service_role;
+
+-- Best-effort UI telemetry (the blur is a wellbeing measure, not access
+-- control), but only from the holder of the task's active claim.
 create function console.review_log_reveal(p_task_id uuid, p_media_item_id uuid, p_kind text)
   returns void language plpgsql security definer set search_path = '' as $$
+declare
+  q moderation.review_queue;
 begin
   perform staff.require('reviewer');
   perform staff.require_review_entry();
+  q := moderation.review_claimed_task(p_task_id);
   if p_kind is null or p_kind not in ('reveal', 'colour') then
     raise exception 'kind must be reveal or colour' using errcode = '22023';
   end if;
-  if not exists (select 1 from moderation.review_queue q where q.id = p_task_id and q.media_item_id = p_media_item_id) then
-    raise exception 'media not in this task' using errcode = 'P0002';
+  if q.media_item_id is distinct from p_media_item_id then
+    raise exception 'media not in this task' using errcode = '42501';
   end if;
-  perform moderation.audit(auth.uid(), staff.current_role()::text, 'review.' || p_kind, 'review_task', p_task_id::text,
+  perform moderation.audit(auth.uid(), staff.current_role()::text, 'review.' || p_kind, 'review_task', q.id::text,
                            jsonb_build_object('media_item_id', p_media_item_id), null);
 end;
 $$;
@@ -480,22 +587,31 @@ declare
   v_group text;
   v_cls public.media_classification;
   v_mode text := (select c.ai_answer_mode from moderation.moderation_config c);
-  v_sha text;
   v_main uuid;
   v_main_prev public.media_items;
   v_id uuid;
   v_ids uuid[] := '{}';
+  v_set uuid[];
+  v_overturn boolean;
   m public.media_items;
   k text;
 begin
   perform staff.require('reviewer');
   perform staff.require_review_entry();
+
+  -- One ordered lock over the SHA-256 set: its media rows, then their tasks.
+  select array_agg(x) into v_set from moderation.media_sha_set(
+    (select r.media_item_id from moderation.review_queue r where r.id = p_task_id)) x;
+  perform 1 from public.media_items mi where mi.id = any (v_set) order by mi.id for update;
+  perform 1 from moderation.review_queue t
+   where t.id = p_task_id or t.media_item_id = any (v_set) order by t.id for update;
+
   q := moderation.review_claimed_task(p_task_id);
   if q.media_item_id is null then
     raise exception 'task has no media' using errcode = 'P0002';
   end if;
   if moderation.review_is_prior_decider(q) then
-    raise exception 'two pairs of eyes: an appeal goes to a different reviewer' using errcode = '42501';
+    raise exception 'two pairs of eyes: this image needs a different reviewer' using errcode = '42501';
   end if;
 
   if jsonb_typeof(p_decision) = 'object' and p_decision ? 'levels' and not p_decision ? 'prohibited'
@@ -516,15 +632,22 @@ begin
     raise exception 'decision must be {levels:{...}} or {prohibited:group}' using errcode = '22023';
   end if;
 
-  select mi.content_sha256 into v_sha from public.media_items mi where mi.id = q.media_item_id;
+  select mi.classification = 'removed' into v_overturn
+    from public.media_items mi where mi.id = q.media_item_id;
+  if v_overturn and q.reason <> 'ai_classification_appeal' then
+    if v_group is null then
+      raise exception 'removed media changes only through the uploader''s appeal' using errcode = '55000';
+    end if;
+    v_overturn := false;
+  end if;
 
-  -- The decided item first, then every SHA-256-identical copy (fork 19).
+  -- The decided item first, then every SHA-256-identical copy (fork 19). A
+  -- removed copy stays removed unless this is the appeal of a removed item.
   for m in
     select * from public.media_items mi
      where mi.id = q.media_item_id
-        or (v_sha is not null and mi.content_sha256 = v_sha)
+        or (mi.id = any (v_set) and (mi.classification <> 'removed' or v_overturn))
      order by mi.id = q.media_item_id desc, mi.id
-     for update
   loop
     insert into moderation.media_decisions (
       media_item_id, task_id, reviewer_id, levels, prohibited_group,
@@ -639,7 +762,7 @@ revoke all on function
   console.review_claim(uuid),
   console.review_release(uuid),
   console.review_get(uuid),
-  console.review_media_path(uuid, uuid),
+  console.review_media_ticket(uuid, uuid),
   console.review_log_reveal(uuid, uuid, text),
   console.review_skip(uuid, text),
   console.review_decide(uuid, jsonb),
@@ -652,36 +775,9 @@ grant execute on function
   console.review_claim(uuid),
   console.review_release(uuid),
   console.review_get(uuid),
-  console.review_media_path(uuid, uuid),
+  console.review_media_ticket(uuid, uuid),
   console.review_log_reveal(uuid, uuid, text),
   console.review_skip(uuid, text),
   console.review_decide(uuid, jsonb),
   console.review_my_history(integer, timestamptz)
   to authenticated;
-
--- --- signing review media (mirror of canSignReviewMedia) -------------------------------------------
--- Evaluated for every authenticated storage read, so an app user exits on the
--- first (primary-key) lookup.
-create function visibility.can_sign_review_media(p_name text)
-  returns boolean language plpgsql stable security definer set search_path = '' as $$
-declare
-  v_role staff.staff_role := staff.current_role();
-begin
-  if v_role is null or (v_role <> 'reviewer' and not staff.review_entered()) then
-    return false;
-  end if;
-  return exists (
-    select 1 from moderation.review_queue q
-      join public.media_items m on m.id = q.media_item_id
-     where q.claimed_by = auth.uid()
-       and q.claimed_until > now()
-       and q.status <> 'resolved'
-       and m.storage_path = p_name
-  );
-end;
-$$;
-revoke all on function visibility.can_sign_review_media(text) from public, anon;
-grant execute on function visibility.can_sign_review_media(text) to authenticated;
-
-create policy media_objects_review_select on storage.objects for select to authenticated
-  using (bucket_id = 'media' and visibility.can_sign_review_media(name));

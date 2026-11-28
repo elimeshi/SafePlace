@@ -93,7 +93,7 @@ describe("console.me()", () => {
   });
 });
 
-describe("claim, skip and media signing", () => {
+describe("claim, skip and media tickets", () => {
   it("a claim locks for claim_minutes; an expired claim is claimable again", async () => {
     const t = await newTask();
     const until = new Date((await one(STAFF.reviewer, `select console.review_claim($1)`, [t.task])) as string);
@@ -117,16 +117,31 @@ describe("claim, skip and media signing", () => {
     expect(await listIds(STAFF.senior, false)).not.toContain(t.task);
   });
 
-  it("the media path and the storage object need the caller's active claim", async () => {
+  it("a media ticket needs the caller's active claim and redeems only while it holds", async () => {
     const t = await newTask();
-    const objects = (who: string) => one(who, `select count(*)::int from storage.objects where name = $1`, [t.path]);
-    await expect(run(STAFF.reviewer, `select console.review_media_path($1, $2)`, [t.task, t.media])).rejects.toThrow(/no active claim/);
-    expect(await objects(STAFF.reviewer)).toBe(0);
+    const ticket = (media = t.media) => one(STAFF.reviewer, `select console.review_media_ticket($1, $2)`, [t.task, media]) as Promise<string>;
+    const redeem = (k: string) =>
+      db.asService((q) => q.query(`select * from moderation.redeem_review_media_ticket($1)`, [k])).then((r) => r.rows);
+    await expect(ticket()).rejects.toThrow(/no active claim/);
     await run(STAFF.reviewer, `select console.review_claim($1)`, [t.task]);
-    expect(await one(STAFF.reviewer, `select console.review_media_path($1, $2)`, [t.task, t.media])).toBe(t.path);
-    await expect(run(STAFF.reviewer, `select console.review_media_path($1, $2)`, [t.task, MEDIA[0]!.mediaId])).rejects.toThrow(/not in this task/);
-    expect(await objects(STAFF.reviewer)).toBe(1);
-    expect(await objects(STAFF.reviewer2)).toBe(0);
+    await expect(ticket(MEDIA[0]!.mediaId)).rejects.toThrow(/not in your claim/);
+    const k = await ticket();
+    expect(await redeem(k)).toEqual([{ storage_path: t.path, content_type: null }]);
+    expect(await redeem(k)).toHaveLength(1); // reusable until expiry: an <img> may refetch
+    await expect(run(STAFF.reviewer, `select * from moderation.redeem_review_media_ticket($1)`, [k])).rejects.toThrow(/permission denied/);
+
+    const breakers: [string, string, string][] = [
+      ["expired ticket", `update moderation.review_media_tickets set expires_at = now() where staff_user_id = $1`, ""],
+      ["expired claim", `update moderation.review_queue set claimed_until = now() where claimed_by = $1`,
+        `update moderation.review_queue set claimed_until = now() + interval '5 minutes' where claimed_by = $1`],
+      ["deactivated", `update staff.members set active = false where user_id = $1`, `update staff.members set active = true where user_id = $1`],
+    ];
+    for (const [, breakSql, restore] of breakers) {
+      const fresh = await ticket();
+      await db.raw.query(breakSql, [STAFF.reviewer]);
+      expect(await redeem(fresh)).toEqual([]);
+      if (restore) await db.raw.query(restore, [STAFF.reviewer]);
+    }
   });
 });
 
@@ -205,10 +220,15 @@ describe("tasks grouped by parent content", () => {
       { taskId: second.task, mediaId: second.media, position: 2, state: "mine" },
       { taskId: null, mediaId: third.media, position: 3, state: "unavailable" },
     ]);
+    // reviewer2 lets go of image 3: the holder sees it claimable and picks it up by re-claiming.
+    await db.raw.query(`update moderation.review_queue set claimed_by = null, claimed_until = null where id = $1`, [third.task]);
+    const state3 = () => one(STAFF.reviewer, `select console.review_get($1)->'siblings'->2->>'state'`, [second.task]);
+    expect(await state3()).toBe("claimable");
+    await run(STAFF.reviewer, `select console.review_claim($1)`, [second.task]);
+    expect(await state3()).toBe("mine");
     await run(STAFF.reviewer, `select console.review_release($1)`, [second.task]);
-    const { rows } = await db.raw.query<{ claimed_by: string | null }>(
-      `select claimed_by from moderation.review_queue where id = any($1) order by created_at`, [[second.task, third.task]]);
-    expect(rows.map((r) => r.claimed_by)).toEqual([null, STAFF.reviewer2]);
+    const { rows } = await db.raw.query(`select count(*)::int as n from moderation.review_queue where id = any($1) and status <> 'resolved' and claimed_by is not null`, [ids]);
+    expect(rows[0]).toEqual({ n: 0 });
   });
 });
 
@@ -218,7 +238,7 @@ it("every call writes one audit row", async () => {
     ["review.list", `select count(*) from console.review_list()`, []],
     ["review.claim", `select console.review_claim($1)`, [t.task]],
     ["review.get", `select console.review_get($1)`, [t.task]],
-    ["review.media_open", `select console.review_media_path($1, $2)`, [t.task, t.media]],
+    ["review.media_open", `select console.review_media_ticket($1, $2)`, [t.task, t.media]],
     ["review.reveal", `select console.review_log_reveal($1, $2, 'reveal')`, [t.task, t.media]],
     ["review.colour", `select console.review_log_reveal($1, $2, 'colour')`, [t.task, t.media]],
     ["review.release", `select console.review_release($1)`, [t.task]],
@@ -233,6 +253,71 @@ it("every call writes one audit row", async () => {
     await run(STAFF.senior, sql, params);
     expect(await actions()).toEqual([...before, action]);
   }
+});
+
+describe("security review regressions", () => {
+  const cls = async (m: string) =>
+    (await db.raw.query<{ c: string }>(`select classification as c from public.media_items where id = $1`, [m])).rows[0]!.c;
+  const decide = async (who: string, task: string, decision: string) => {
+    await run(who, `select console.review_claim($1)`, [task]);
+    await run(who, `select console.review_decide($1, $2)`, [task, decision]);
+  };
+  const appealOf = async (media: string) => {
+    await db.asUser(author.id, (q) => q.query(`select public.appeal_classification($1, 'x')`, [media]));
+    return (await db.raw.query<{ id: string }>(
+      `select id from moderation.review_queue where media_item_id = $1 and reason = 'ai_classification_appeal'`, [media])).rows[0]!.id;
+  };
+  it.each<[string, () => Promise<void>]>([
+    ["P1 an urgent task on image 3 lifts the group's lane and deadline", async () => {
+      const a = await newTask();
+      await newTask({ post: a.post });
+      const c = await newTask({ post: a.post, reason: "user_report" });
+      await db.raw.query(`update moderation.review_queue set lane = 'urgent', sla_due_at = now() where id = $1`, [c.task]);
+      const rows = await run<{ id: string; lane: string; reason: string; media_open: number }>(
+        STAFF.reviewer, `select id, lane, reason, media_open from console.review_list() where id = $1`, [a.task]);
+      expect(rows).toEqual([{ id: a.task, lane: "urgent", reason: "user_report", media_open: 3 }]);
+    }],
+    ["P2 a levels decision on a re-upload leaves a removed copy removed", async () => {
+      const a = await newTask({ sha: "p2" });
+      await decide(STAFF.reviewer, a.task, `{"prohibited":"sex"}`);
+      const b = await newTask({ sha: "p2" });
+      await decide(STAFF.reviewer2, b.task, LEVELS(0));
+      expect([await cls(a.media), await cls(b.media)]).toEqual(["removed", "general"]);
+    }],
+    ["P3 the original decider cannot undo an appeal's outcome through a copy", async () => {
+      const a = await newTask({ sha: "p3" });
+      await decide(STAFF.reviewer, a.task, LEVELS(1));
+      await decide(STAFF.reviewer2, await appealOf(a.media), LEVELS(0));
+      const b = await newTask({ sha: "p3", uploader: other.id });
+      await expect(run(STAFF.reviewer, `select console.review_claim($1)`, [b.task])).rejects.toThrow(/two pairs of eyes/);
+      expect(await listIds(STAFF.reviewer)).not.toContain(b.task);
+    }],
+    ["P4 review_log_reveal needs the caller's active claim", async () => {
+      const a = await newTask();
+      await expect(run(STAFF.reviewer2, `select console.review_log_reveal($1, $2, 'reveal')`, [a.task, a.media])).rejects.toThrow(/no active claim/);
+    }],
+  ])("%s", async (_, scenario) => scenario());
+
+  it("the appeal of a removed item restores it and its removed copies", async () => {
+    const [a, b] = [await newTask({ sha: "p5" }), await newTask({ sha: "p5", uploader: other.id })];
+    await decide(STAFF.reviewer, a.task, `{"prohibited":"violence"}`);
+    // Filed raw: appeal_classification accepts removed media from Task 6b on.
+    const { rows } = await db.raw.query<{ id: string }>(
+      `insert into moderation.review_queue (reason, media_item_id, post_id, subject_user_id) values ('ai_classification_appeal', $1, $2, $3) returning id`,
+      [a.media, a.post, author.id]);
+    await decide(STAFF.reviewer2, rows[0]!.id, LEVELS(0));
+    expect([await cls(a.media), await cls(b.media)]).toEqual(["general", "general"]);
+  });
+
+  it("no console function is executable by PUBLIC or anon", async () => {
+    const { rows } = await db.raw.query(
+      `select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'console'
+          and (p.proacl is null or has_function_privilege('anon', p.oid, 'execute')
+               or exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0 and a.privilege_type = 'EXECUTE'))`
+    );
+    expect(rows).toEqual([]);
+  });
 });
 
 describe("review_get parity with reviewerTaskView", () => {
@@ -252,7 +337,7 @@ describe("review_get parity with reviewerTaskView", () => {
     ["followers_only", "followers", null, false],
     ["group", "group", "G", true],
     ["family_space", "family", null, false],
-    ["message", "message", null, false], // text withheld: the record carries it, the view and SQL do not
+    ["message", "message", null, true], // text and reporter note withheld: the record carries them, the view and SQL do not
   ];
   for (const mode of ["blind", "shown"] as AiAnswerMode[]) {
     it.each(cases)(`%s post, mode ${mode}`, async (exposure, contextKind, groupName, reported) => {
