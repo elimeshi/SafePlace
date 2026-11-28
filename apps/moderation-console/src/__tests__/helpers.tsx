@@ -73,6 +73,7 @@ export function fakeAdmin(over: Partial<AdminApi> = {}): AdminApi {
     user: no,
     searchUsers: async () => [],
     audit: async () => [],
+    note: no,
     ...over,
   };
 }

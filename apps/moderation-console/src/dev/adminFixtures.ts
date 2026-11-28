@@ -20,28 +20,31 @@ const at = (daysAgo: number, h: number, m: number, s = 0) => {
 const iso = (s: string) => new Date(s).toISOString();
 const uid = (n: number) => `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`;
 
-type Row = [CaseRow["lane"], CaseRow["kind"], string, CaseRow["target_kind"], string | null, number, number, string?, CaseRow["appeal_penalty"]?, string?];
-// [lane, kind, subject, target, category, minutes ago, minutes left, taken, appealed penalty, rule] — lab CROWS.
+type Row = [
+  CaseRow["lane"], CaseRow["kind"], string, CaseRow["target_kind"], string | null, number, number,
+  { taken?: "mine" | string; penalty?: CaseRow["appeal_penalty"]; rule?: string; excerpt?: string; audience?: CaseRow["audience"]; siblings?: number; group?: CaseRow["prohibited_group"] }?,
+];
+// [lane, kind, subject, target, category, minutes ago, minutes left, extras] — lab CROWS.
 const CROWS: Row[] = [
-  ["urgent", "report", "אהרון שטרן", "post", "dangerous_content", 72, -12],
-  ["urgent", "report", "נתן וייס", "message", "dangerous_content", 49, 11],
-  ["standard", "report", "יעקב פרידמן", "comment", "harassment", 300, 1140, "mine"],
-  ["standard", "prohibited_media", "מנחם לוי", "post", null, 120, 1320],
-  ["standard", "report", "ספרי בני", "post", "spam", 60, 1380],
+  ["urgent", "report", "אהרון שטרן", "post", "dangerous_content", 72, -12, { audience: "public", excerpt: "מי שיגיע מחר שיביא איתו משהו להגנה" }],
+  ["urgent", "report", "נתן וייס", "message", "dangerous_content", 49, 11, { excerpt: "אם תספר למישהו תצטער" }],
+  ["standard", "report", "יעקב פרידמן", "comment", "harassment", 300, 1140, { taken: "mine", siblings: 2, audience: "public", excerpt: "אתה לא מבין כלום, עדיף שתשתוק לפני שיקרה לך משהו. כולם כבר יודעים מי אתה. ועוד" }],
+  ["standard", "prohibited_media", "מנחם לוי", "post", null, 120, 1320, { audience: "group", group: "violence" }],
+  ["standard", "report", "ספרי בני", "post", "spam", 60, 1380, { siblings: 4, audience: "public", excerpt: "מבצע! 50% הנחה על כל הספרים בחנות שלנו עד סוף החודש, רק אצלנו ובמחירים שלא תמצאו בשום מקום" }],
   ["standard", "abuse_pattern", "שלמה דרעי", null, null, 240, 1200],
-  ["appeals", "penalty_appeal", "דוד כץ", null, null, 1440, 2880, "", "suspension_7d", "harassment"],
-  ["appeals", "penalty_appeal", "רפאל גבאי", null, null, 960, 4080, "other", "permanent_ban", "physical_threat"],
+  ["appeals", "penalty_appeal", "דוד כץ", null, null, 1440, 2880, { penalty: "suspension_7d", rule: "harassment" }],
+  ["appeals", "penalty_appeal", "רפאל גבאי", null, null, 960, 4080, { taken: "אלי מ.", penalty: "permanent_ban", rule: "physical_threat" }],
   // The lab's tab counts are 20 / 2 / 14 / 3 / 1: twelve more rows below the fold.
-  ...Array.from({ length: 11 }, (_, i): Row => ["standard", "report", "משתמש לדוגמה", "post", "spam", 30, 1400 + i]),
-  ["appeals", "penalty_appeal", "משתמש לדוגמה", null, null, 60, 4200, "", "warning", "spam"],
+  ...Array.from({ length: 11 }, (_, i): Row => ["standard", "report", "משתמש לדוגמה", "post", "spam", 30, 1400 + i, { audience: "public", excerpt: "פרסומת" }]),
+  ["appeals", "penalty_appeal", "משתמש לדוגמה", null, null, 60, 4200, { penalty: "warning", rule: "spam" }],
 ];
 
 const cases = (): CaseRow[] =>
-  CROWS.map(([lane, kind, name, target, category, a, left, taken, penalty, rule], i) => ({
+  CROWS.map(([lane, kind, name, target, category, a, left, x = {}], i) => ({
     id: `C-${2041 + i}`,
     kind,
     lane,
-    status: taken ? "in_review" : "pending",
+    status: x.taken ? "in_review" : "pending",
     created_at: ago(a),
     sla_due_at: ahead(left),
     resolved_at: null,
@@ -50,15 +53,26 @@ const cases = (): CaseRow[] =>
     subject_name: name,
     target_kind: target,
     report_category: category,
-    rule_key: kind === "prohibited_media" ? "prohibited_media" : (rule ?? null),
-    appeal_penalty: penalty ?? null,
+    rule_key: kind === "prohibited_media" ? "prohibited_media" : (x.rule ?? null),
+    appeal_penalty: x.penalty ?? null,
     media_count: 0,
-    taken: !!taken,
-    taken_by_me: taken === "mine",
-    taken_until: taken ? ahead(20) : null,
+    taken: !!x.taken,
+    taken_by_me: x.taken === "mine",
+    taken_until: x.taken ? ahead(20) : null,
+    excerpt: x.excerpt?.slice(0, 80) ?? null,
+    audience: x.audience ?? null,
+    sibling_count: x.siblings ?? 0,
+    taken_by_name: x.taken ? (x.taken === "mine" ? "אלי מ." : x.taken) : null,
+    prohibited_group: x.group ?? null,
   }));
 
-const subject = (name: string, strikes: number, proposal: NonNullable<AdminCase["subject"]>["ladder_proposal"], over: Partial<NonNullable<AdminCase["subject"]>> = {}) => ({
+type Subject = NonNullable<AdminCase["subject"]>;
+const decision = (penalty: Subject["last_decisions"][number]["penalty_type"], rule: string, d: string) => ({
+  penalty_type: penalty,
+  rule_key: rule,
+  created_at: iso(`${d}T10:00:00`),
+});
+const subject = (name: string, strikes: number, proposal: Subject["ladder_proposal"], over: Partial<Subject> = {}): Subject => ({
   display_name: name,
   account_status: "active",
   suspended_until: null,
@@ -66,6 +80,16 @@ const subject = (name: string, strikes: number, proposal: NonNullable<AdminCase[
   ladder_proposal: proposal,
   actions_total: strikes,
   open_cases: 1,
+  created_at: iso("2026-03-08T12:00:00"),
+  next_strike_expiry: strikes ? iso("2027-01-12T10:00:00") : null,
+  last_decisions: strikes ? [decision("warning", "spam", "2026-10-14")] : [],
+  reports_90d: { filed: 3, filed_dismissed_ratio: 0, received: 7, received_upheld: 3 },
+  ...over,
+});
+const ctx = (audience: NonNullable<NonNullable<AdminCase["content"]>["context"]>["audience"], over = {}) => ({
+  audience,
+  group_name: null,
+  post_author_name: null,
   ...over,
 });
 
@@ -84,7 +108,15 @@ const base = (id: string, over: Partial<AdminCase>): AdminCase => ({
   subject_user_id: uid(2),
   subject: subject("יעקב פרידמן", 1, "suspension_24h"),
   target_kind: "comment",
-  content: { kind: "comment", id: "x1", created_at: iso("2026-11-14T08:52:00"), removed: false, deleted: false, deleted_by_owner: false },
+  content: {
+    kind: "comment",
+    id: "x1",
+    created_at: iso("2026-11-14T08:52:00"),
+    removed: false,
+    deleted: false,
+    deleted_by_owner: false,
+    context: ctx("public", { post_author_name: "משה רוזנברג" }),
+  },
   text: "אתה לא מבין כלום, עדיף שתשתוק לפני שיקרה לך משהו. כולם כבר יודעים מי אתה.",
   media: [],
   media_waiting: 0,
@@ -97,6 +129,8 @@ const base = (id: string, over: Partial<AdminCase>): AdminCase => ({
     { id: "C-2039", category: "harassment", created_at: ago(180) },
     { id: "C-2033", category: "other", created_at: at(1, 18, 20) },
   ],
+  ladder: ["warning", "suspension_24h", "suspension_7d", "permanent_ban"],
+  notes: [],
   ...over,
 });
 
@@ -106,8 +140,11 @@ const appeal = (ban: boolean): AdminCase =>
     lane: "appeals",
     created_at: iso("2026-11-11T12:00:00"),
     subject: ban
-      ? subject("רפאל גבאי", 0, "warning", { account_status: "banned" })
-      : subject("דוד כץ", 3, "permanent_ban", { suspended_until: ahead(2 * 1440) }),
+      ? subject("רפאל גבאי", 0, "warning", { account_status: "banned", last_decisions: [] })
+      : subject("דוד כץ", 3, "permanent_ban", {
+          suspended_until: ahead(2 * 1440),
+          last_decisions: [decision("suspension_24h", "harassment", "2026-10-28"), decision("warning", "harassment", "2026-10-02")],
+        }),
     target_kind: null,
     content: null,
     text: null,
@@ -134,6 +171,7 @@ const appeal = (ban: boolean): AdminCase =>
       },
       origin_case_id: null,
       requires_senior: ban,
+      decided_by_name: ban ? "אלי מ." : "שמואל טל",
     },
   });
 
@@ -143,9 +181,17 @@ function caseFor(name: string): AdminCase {
     case "aExpandReason":
       return base("C-2038", {
         lane: "urgent",
-        subject: subject("נתן וייס", 0, "warning"),
+        subject: subject("נתן וייס", 0, "warning", { reports_90d: { filed: 0, filed_dismissed_ratio: 0, received: 2, received_upheld: 0 } }),
         target_kind: "message",
-        content: { kind: "message", id: "m6", created_at: iso("2026-11-13T21:15:00"), removed: false, deleted: false, deleted_by_owner: false },
+        content: {
+          kind: "message",
+          id: "m6",
+          created_at: iso("2026-11-13T21:15:00"),
+          removed: false,
+          deleted: false,
+          deleted_by_owner: false,
+          context: null,
+        },
         text: "אם תספר למישהו תצטער",
         report: { category: "dangerous_content", note: "קיבלתי ממנו איומים אחרי שביקשתי שיפסיק" },
         sibling_reports: [],
@@ -155,12 +201,20 @@ function caseFor(name: string): AdminCase {
         kind: "prohibited_media",
         subject: subject("מנחם לוי", 1, "suspension_24h"),
         target_kind: "post",
-        content: { kind: "post", id: "p1", created_at: iso("2026-11-14T10:05:00"), removed: false, deleted: false, deleted_by_owner: false },
+        content: {
+          kind: "post",
+          id: "p1",
+          created_at: iso("2026-11-14T10:05:00"),
+          removed: false,
+          deleted: false,
+          deleted_by_owner: false,
+          context: ctx("group", { group_name: "שכונת רמות" }),
+        },
         text: "תראו מה קרה אתמול בצומת. שיידעו כולם.",
         media: [{ id: "mi1", levels: null, removed: true }],
         report: null,
         reporter: null,
-        prohibited: { group: "violence", decided_at: at(0, 10, 42) },
+        prohibited: { group: "violence", decided_at: at(0, 10, 42), reviewer_name: "יוסף קליין", source: "ai_prohibited_content", copies: 2 },
         sibling_reports: [],
       });
     case "aCaseAppeal":
@@ -205,72 +259,84 @@ const CHAT: MessageContext = {
   })),
 };
 
-/** The lab's user page sample (aUser) and the subject summary of every case. */
-function userFor(id: string, name: string): UserPage {
-  const dk = name === "דוד כץ";
-  const act = (d: string, penalty: UserPage["actions"][number]["penalty_type"], rule: string, exp: string, appeal: UserPage["actions"][number]["appeal_status"] = "none") => ({
+/** The lab's user page sample (aUser). */
+function userPage(id: string): UserPage {
+  const act = (
+    d: string,
+    penalty: UserPage["actions"][number]["penalty_type"],
+    rule: string,
+    exp: string,
+    by: string,
+    over: Partial<UserPage["actions"][number]> = {}
+  ): UserPage["actions"][number] => ({
     id: `a-${d}`,
     created_at: iso(`${d}T10:12:00`),
     rule_key: rule,
     penalty_type: penalty,
     ends_at: null,
     strike_expires_at: iso(`${exp}T10:12:00`),
-    appeal_status: appeal,
+    appeal_status: "none",
     appeal_decided_at: null,
     reduced_to_action_id: null,
     case_id: null,
+    content_removed: false,
+    content_kind: "comment",
+    decided_by_name: by,
+    ...over,
   });
-  const actions = dk
-    ? [
-        act("2026-11-10", "suspension_7d", "harassment", "2027-02-08", "pending"),
-        act("2026-10-28", "suspension_24h", "harassment", "2027-01-26"),
-        act("2026-10-02", "warning", "harassment", "2026-12-31"),
-        act("2026-05-03", "warning", "spam", "2026-08-01"),
-      ]
-    : name === "נתן וייס" || name === "רפאל גבאי"
-      ? []
-      : [act("2026-10-14", "warning", "spam", "2027-01-12")];
-  const reports = (n: number, upheld: number) =>
-    Array.from({ length: n }, (_, i) => ({
-      id: `r${i}`,
-      kind: "report" as const,
-      lane: "standard" as const,
-      status: "resolved" as const,
-      created_at: ago((i + 1) * 4 * 1440),
-      resolution: i < upheld ? "penalized" : "dismissed",
-    }));
+  const actions = [
+    act("2026-11-10", "suspension_7d", "harassment", "2027-02-08", "שמואל טל", { appeal_status: "pending" }),
+    act("2026-10-28", "suspension_24h", "harassment", "2027-01-26", "שמואל טל", { content_removed: true }),
+    act("2026-10-02", "warning", "harassment", "2026-12-31", "אלי מ."),
+    act("2026-05-03", "warning", "spam", "2026-08-01", "אלי מ."),
+  ];
   return {
     id,
-    display_name: name,
+    display_name: "דוד כץ",
     account_status: "active",
     created_at: iso("2026-03-08T12:00:00"),
-    state: dk ? "suspended" : "none",
-    suspended_until: dk ? ahead(2 * 1440) : null,
-    active_strikes: actions.filter((a) => Date.parse(a.strike_expires_at) > Date.now()).map((a) => ({ action_id: a.id, rule_key: a.rule_key, expires_at: a.strike_expires_at })),
-    ladder_proposal: dk ? "permanent_ban" : "suspension_24h",
+    state: "suspended",
+    suspended_until: ahead(2 * 1440),
+    active_strikes: actions
+      .filter((a) => Date.parse(a.strike_expires_at!) > Date.now())
+      .map((a) => ({ action_id: a.id, rule_key: a.rule_key, expires_at: a.strike_expires_at! })),
+    ladder_proposal: "permanent_ban",
     actions,
-    counts: { reports_filed: 4, reports_dismissed_ratio: 0.25, reports_received: 7 },
+    counts: { reports_filed: 6, reports_filed_90d: 4, reports_dismissed_ratio: 0.25, reports_received: 7 },
     cases: [
-      ...(dk ? [{ id: "C-2029", kind: "penalty_appeal" as const, lane: "appeals" as const, status: "pending" as const, created_at: ago(1440), resolution: null }] : []),
-      ...reports(name === "נתן וייס" ? 2 : 7, name === "נתן וייס" ? 0 : 3),
+      { id: "C-2029", kind: "penalty_appeal", lane: "appeals", status: "pending", created_at: ago(1440), resolution: null },
+      ...Array.from({ length: 7 }, (_, i) => ({
+        id: `r${i}`,
+        kind: "report" as const,
+        lane: "standard" as const,
+        status: "resolved" as const,
+        created_at: ago((i + 1) * 4 * 1440),
+        resolution: i < 3 ? "penalized" : "dismissed",
+      })),
     ],
     legal_holds: [],
   };
 }
 
-const ACTORS = { rachel: uid(101), eli: uid(102), shmuel: uid(103), yosef: uid(104), miriam: uid(105) };
+const ACTORS = {
+  rachel: [uid(101), "רחל אדלר"],
+  eli: [uid(102), "אלי מ."],
+  shmuel: [uid(103), "שמואל טל"],
+  yosef: [uid(104), "יוסף קליין"],
+  miriam: [uid(105), "מרים שפירא"],
+} as const;
 const audit = (): AuditRow[] => {
-  const row = (id: number, t: string, actor: string, role: string, action: string, tk: string | null, tid: string | null, detail: AuditRow["detail"] = null, reason: string | null = null): AuditRow => ({
-    id,
-    at: t,
-    actor_id: actor,
-    actor_role: role,
-    action,
-    target_kind: tk,
-    target_id: tid,
-    detail,
-    reason,
-  });
+  const row = (
+    id: number,
+    t: string,
+    [actor, name]: readonly [string, string],
+    role: string,
+    action: string,
+    tk: string | null,
+    tid: string | null,
+    detail: AuditRow["detail"] = null,
+    reason: string | null = null
+  ): AuditRow => ({ id, at: t, actor_id: actor, actor_name: name, actor_role: role, action, target_kind: tk, target_id: tid, detail, reason });
   // Lab AROWS, newest first.
   return [
     row(10, at(0, 11, 4, 12), ACTORS.rachel, "reviewer", "review.colour", "review_task", "T-8812", { media_item_id: "m_51c0" }),
@@ -297,9 +363,10 @@ export function fixtureAdminApi(name: string): AdminApi {
     revealReporter: async () => ({ reporter_id: uid(200), display_name: "משה רוזנברג" }),
     decide: async () => ({ resolution: "dismissed" }),
     decideAppeal: async () => {},
-    user: async (id) => (name === "aUser" ? userFor(id, "דוד כץ") : userFor(id, caseFor(name).subject?.display_name ?? "")),
+    user: async (id) => userPage(id),
     searchUsers: async (q) => [{ user_id: uid(7), display_name: q, account_status: "active", suspended_until: null, matched: "name" }],
-    audit: async () => audit(),
+    audit: async (f) => audit().filter((r) => (!f.from || r.at >= f.from) && (!f.to || r.at < f.to)),
+    note: async () => {},
   };
 }
 

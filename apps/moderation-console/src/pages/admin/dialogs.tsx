@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-  DEFAULT_LADDER,
   DIRECT_PENALTIES,
   LADDER_RULES,
   type CaseDecision,
@@ -17,17 +16,28 @@ import { adminCopy as c } from "../../copy/admin";
 import { dm, dmyhm } from "./context";
 
 const DIRECT_RULES = Object.keys(DIRECT_PENALTIES) as DirectRule[];
+const REMOVE_DIRECT: readonly DirectRule[] = ["dangerous_misinformation"];
 const isDirect = (r: RuleKey | null): r is DirectRule => !!r && r in DIRECT_PENALTIES;
 const HOURS = { suspension_24h: 24, suspension_7d: 168 } as const;
 const label = { fontSize: 13.5, color: "#5A6488" } as const;
 const column = { display: "flex", flexDirection: "column", gap: 8 } as const;
 
 /** One rule column (lab aPenalty), shared by the penalty and removal dialogs. */
-function RuleList({ direct, rule, onChange }: { direct?: boolean; rule: RuleKey | null; onChange: (r: RuleKey) => void }) {
+function RuleList({
+  direct,
+  rules = direct ? DIRECT_RULES : LADDER_RULES,
+  rule,
+  onChange,
+}: {
+  direct?: boolean;
+  rules?: readonly RuleKey[];
+  rule: RuleKey | null;
+  onChange: (r: RuleKey) => void;
+}) {
   return (
     <>
       <b style={label}>{direct ? c.penaltyDialog.direct : c.penaltyDialog.ladder}</b>
-      {(direct ? DIRECT_RULES : LADDER_RULES).map((r) => (
+      {rules.map((r) => (
         <Radio key={r} name="rule" danger={direct} checked={rule === r} onChange={() => onChange(r)} title={c.rules[r]} />
       ))}
     </>
@@ -43,6 +53,8 @@ export interface PenaltyTarget {
   content: { kind: TargetKind; created_at: string; media: boolean } | null;
   /** Text content that can still be removed. */
   canRemove: boolean;
+  /** The configured ladder (case_get.ladder). */
+  ladder: readonly LadderStep[];
 }
 
 /**
@@ -53,12 +65,15 @@ export function PenaltyDialog({
   target,
   initialRule = null,
   busy,
+  error,
   onClose,
   onApply,
 }: {
   target: PenaltyTarget;
   initialRule?: RuleKey | null;
   busy?: boolean;
+  /** A server refusal shown in place; the dialog keeps what was typed. */
+  error?: string | null;
   onClose: () => void;
   onApply: (d: Extract<CaseDecision, { type: "ladder" | "direct" }>) => void;
 }) {
@@ -71,13 +86,15 @@ export function PenaltyDialog({
   const [directPenalty, setDirectPenalty] = useState<LadderStep | null>(null);
   const [strike, setStrike] = useState(false);
 
-  const proposalAt = DEFAULT_LADDER.indexOf(target.proposal);
-  const lowerSteps = DEFAULT_LADDER.slice(0, Math.max(0, proposalAt));
+  const proposalAt = target.ladder.indexOf(target.proposal);
+  const lowerSteps = target.ladder.slice(0, Math.max(0, proposalAt));
   const allowed: readonly LadderStep[] = isDirect(rule) ? DIRECT_PENALTIES[rule] : [];
+  // A choice made under another direct rule never carries over.
+  const chosen = directPenalty && allowed.includes(directPenalty) ? directPenalty : null;
   const penalty: LadderStep | null = isDirect(rule)
     ? allowed.length === 1
       ? allowed[0]!
-      : directPenalty
+      : chosen
     : lower
       ? lowerTo
       : target.proposal;
@@ -91,9 +108,9 @@ export function PenaltyDialog({
         : {
             type: "ladder",
             rule_key: rule as Exclude<RuleKey, DirectRule>,
-            penalty: penalty!,
             remove_content: remove,
-            ...(lower ? { reason: reason.trim() } : {}),
+            // Not lowering: no penalty, so the server applies its own (current) proposal.
+            ...(lower ? { penalty: penalty!, reason: reason.trim() } : {}),
           }
     );
   };
@@ -113,6 +130,7 @@ export function PenaltyDialog({
       wide
       icon="gavel"
       title={p.title(target.name)}
+      error={error}
       onClose={onClose}
       footer={
         <>
@@ -137,7 +155,7 @@ export function PenaltyDialog({
                       <b style={label}>{p.penalty}</b>
                       {allowed.length > 1 ? (
                         allowed.map((s) => (
-                          <Radio key={s} name="direct-penalty" danger checked={directPenalty === s} onChange={() => setDirectPenalty(s)} title={c.penalties[s]} />
+                          <Radio key={s} name="direct-penalty" danger checked={chosen === s} onChange={() => setDirectPenalty(s)} title={c.penalties[s]} />
                         ))
                       ) : (
                         <b>{c.penalties[allowed[0]!]}</b>
@@ -150,7 +168,7 @@ export function PenaltyDialog({
                     <>
                       <b style={label}>{p.scale}</b>
                       <div className="c-ladder">
-                        {DEFAULT_LADDER.map((s, i) => (
+                        {target.ladder.map((s, i) => (
                           <span key={s} className={i < proposalAt ? "past" : i === proposalAt ? "next" : undefined}>
                             <b>{c.ladderShort[s]}</b>
                             {i + 1}
@@ -209,6 +227,7 @@ export function BanConfirm({
   ordinal,
   initial = "",
   busy,
+  error,
   onClose,
   onConfirm,
 }: {
@@ -216,6 +235,7 @@ export function BanConfirm({
   ordinal: number;
   initial?: string;
   busy?: boolean;
+  error?: string | null;
   onClose: () => void;
   onConfirm: (typed: string) => void;
 }) {
@@ -227,6 +247,7 @@ export function BanConfirm({
       icon="ban"
       tone="dng"
       title={c.ban.title}
+      error={error}
       onClose={onClose}
       footer={
         <>
@@ -249,20 +270,20 @@ export function BanConfirm({
   );
 }
 
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+/** The server checks `reported_on <= current_date` in UTC, so the cap is the UTC date. */
+const today = () => new Date().toISOString().slice(0, 10);
 
 /** Lab `aMinors`: ban + automatic legal hold + the offline authorities record (agency, date not in the future, reference). */
 export function MinorsDialog({
   by,
   busy,
+  error,
   onClose,
   onConfirm,
 }: {
   by: string;
   busy?: boolean;
+  error?: string | null;
   onClose: () => void;
   onConfirm: (a: { agency: string; reported_on: string; reference: string; note?: string }) => void;
 }) {
@@ -281,6 +302,7 @@ export function MinorsDialog({
         icon="shield"
         tone="dng"
         title={m.title}
+        error={error}
         onClose={onClose}
         footer={
           <>
@@ -334,6 +356,7 @@ export function ReasonDialog({
   icon,
   initial = "",
   busy,
+  error,
   onClose,
   onConfirm,
 }: {
@@ -341,6 +364,7 @@ export function ReasonDialog({
   icon: IconName;
   initial?: string;
   busy?: boolean;
+  error?: string | null;
   onClose: () => void;
   onConfirm: (reason: string) => void;
 }) {
@@ -351,6 +375,7 @@ export function ReasonDialog({
       icon={icon}
       tone="amb"
       title={copy.title}
+      error={error}
       onClose={onClose}
       footer={
         <>
@@ -369,15 +394,21 @@ export function ReasonDialog({
   );
 }
 
-/** Not in the lab: "remove content" still names the rule it breaks (case_decide needs one). */
+/**
+ * Not in the lab: "remove content" still names the rule it breaks (case_decide
+ * needs one). Only the ladder rules and dangerous misinformation: the other
+ * direct rules always carry a penalty (minors risk also the authorities record).
+ */
 export function RemoveDialog({
   initialRule = null,
   busy,
+  error,
   onClose,
   onConfirm,
 }: {
   initialRule?: RuleKey | null;
   busy?: boolean;
+  error?: string | null;
   onClose: () => void;
   onConfirm: (rule: RuleKey) => void;
 }) {
@@ -387,6 +418,7 @@ export function RemoveDialog({
       wide
       icon="trash"
       title={c.removeDialog.title}
+      error={error}
       onClose={onClose}
       footer={
         <>
@@ -405,7 +437,7 @@ export function RemoveDialog({
           <RuleList rule={rule} onChange={setRule} />
         </div>
         <div style={column}>
-          <RuleList direct rule={rule} onChange={setRule} />
+          <RuleList direct rules={REMOVE_DIRECT} rule={rule} onChange={setRule} />
         </div>
       </div>
     </Dialog>

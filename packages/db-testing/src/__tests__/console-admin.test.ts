@@ -434,3 +434,66 @@ describe("user page and audit log", () => {
     expect(await actors(STAFF.senior)).toContain("other:review");
   });
 });
+
+describe("lab fields: names, context, numbers, notes", () => {
+  it("cases_list and case_get carry what the lab shows; case_note needs a held case", async () => {
+    const author = await user("Post Author");
+    const u = await user("Commenter");
+    await strikes(u, 1);
+    const [cm] = await raw<{ id: string }>(
+      `insert into public.comments (post_id, author_id, text) values ($1, $2, $3) returning id`,
+      [await post(author), u, "y".repeat(100)]
+    );
+    const [c1, c2] = [await report(reporter, "comment", cm!.id), await report(reporter, "comment", cm!.id)];
+    await call(STAFF.senior, "case_take($1)", [c1]);
+
+    const row = (await list(STAFF.admin, "cases_list()")).find((r) => r.id === c1)!;
+    expect(row).toMatchObject({ excerpt: "y".repeat(80), audience: "public", sibling_count: 1, taken_by_name: "senior", prohibited_group: null });
+
+    // Notes: allowed on a case someone holds (here another admin), refused on a free one.
+    await call(STAFF.admin, "case_note($1, 'context for the senior')", [c1]);
+    await expect(call(STAFF.admin, "case_note($1, 'x')", [c2])).rejects.toThrow(/take the case first/);
+    await expect(call(STAFF.admin, "case_note($1, '  ')", [c1])).rejects.toThrow(/1–1000/);
+
+    const view = await call(STAFF.admin, "case_get($1)", [c1]);
+    expect(view.content.context).toEqual({ audience: "public", group_name: null, post_author_name: "Post Author" });
+    expect(view.ladder).toEqual(LADDER);
+    expect(view.notes).toEqual([expect.objectContaining({ by_name: "admin", text: "context for the senior" })]);
+    expect(view.subject).toMatchObject({ reports_90d: { received: 2, received_upheld: 0 } });
+    expect(view.subject.last_decisions).toHaveLength(3);
+    expect(view.subject.next_strike_expiry).not.toBeNull();
+  });
+
+  it("prohibited verdict, appeal decider, user page and audit names", async () => {
+    const u = await user("verdict");
+    const [m] = await raw<{ id: string }>(
+      `insert into public.media_items (post_id, uploader_id, storage_path, classification)
+       values ($1, $2, $3, 'pending_review') returning id`,
+      [await post(u), u, `${u}/x`]
+    );
+    const [t] = await raw<{ id: string }>(
+      `insert into moderation.review_queue (reason, media_item_id, subject_user_id) values ('ai_prohibited_content', $1, $2) returning id`,
+      [m!.id, u]
+    );
+    await call(STAFF.reviewer, "review_claim($1)", [t!.id]);
+    await call(STAFF.reviewer, `review_decide($1, '{"prohibited":"violence"}')`, [t!.id]);
+    const [c] = await raw<{ id: string }>(`select id from moderation.conduct_cases where kind = 'prohibited_media' and subject_user_id = $1`, [u]);
+    expect((await call(STAFF.admin, "case_get($1)", [c!.id])).prohibited).toMatchObject({
+      group: "violence",
+      reviewer_name: "reviewer",
+      source: "ai_prohibited_content",
+      copies: 0,
+    });
+    const out = await decide(STAFF.admin, c!.id, { type: "direct", rule_key: "physical_threat" });
+    const ac = await appeal(u, out.action_id);
+    expect((await call(STAFF.admin, "case_get($1)", [ac])).appeal).toMatchObject({ decided_by_name: "admin", requires_senior: true });
+
+    const page = await call(STAFF.admin, "user_get($1)", [u]);
+    expect(page.actions[0]).toMatchObject({ decided_by_name: "admin", content_removed: false });
+    expect(page.counts).toMatchObject({ reports_filed_90d: 0 });
+
+    const rows = await list(STAFF.admin, "audit_list(p_target_id => $1, p_limit => 500)", [ac]);
+    expect(rows.find((r) => r.actor_id === STAFF.admin)?.actor_name).toBe("admin");
+    expect(await list(STAFF.admin, "audit_list(p_target_id => $1, p_from => now() + interval '1 day')", [ac])).toEqual([]);
+  });
+});

@@ -4,7 +4,7 @@
  * which Eli signs off before ship. Rule names are moderation.rules.name_he (§10 q4).
  */
 import type { PenaltyType } from "@safeplace/visibility-policy";
-import type { CaseKind, CaseLane, TargetKind } from "../api/admin";
+import type { AdminErrorCode, Audience, CaseKind, CaseLane, TargetKind } from "../api/admin";
 
 const MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
 /** "השנייה", "הרביעית" are in the lab; the rest are not. */
@@ -33,7 +33,7 @@ export const adminCopy = {
   },
   row: {
     mine: "אצלך",
-    /** Not in the lab: the lab names the admin; cases_list does not return it. */
+    /** Not in the lab: fallback when the holder has no staff name. */
     taken: "תפוס",
     requiresSenior: "דורש מנהל בכיר",
     level3: "רמה 3",
@@ -73,6 +73,23 @@ export const adminCopy = {
     user: "משתמש",
     profile_photo: "תמונת פרופיל",
   } satisfies Record<TargetKind, string>,
+  /** A post by its first audience (lab: "פוסט ציבורי", "פוסט בקבוצה"; the other two are not in the lab). */
+  postIn: {
+    public: "פוסט ציבורי",
+    group: "פוסט בקבוצה",
+    followers_only: "פוסט לעוקבים",
+    family_space: "פוסט במרחב משפחתי פרטי",
+  } satisfies Record<Audience, string>,
+  /** Where a post lives, case header (lab aCaseProhibited "קבוצה · שכונת רמות"); a family space is never named. */
+  postWhere: {
+    public: () => "פוסט ציבורי",
+    group: (name: string) => `קבוצה · ${name}`,
+    followers_only: () => "פוסט לעוקבים",
+    family_space: () => "מרחב משפחתי פרטי",
+  } satisfies Record<Audience, (name: string) => string>,
+  /** Lab aCaseReport: "תגובה בפוסט ציבורי של משה רוזנברג". */
+  commentIn: (post: string, author: string | null) => `תגובה ב${post}${author ? ` של ${author}` : ""}`,
+  quote: (excerpt: string, cut: boolean) => `"${excerpt}${cut ? "…" : ""}"`,
   rules: {
     prohibited_media: "תוכן אסור",
     harassment: "הטרדה",
@@ -156,8 +173,6 @@ export const adminCopy = {
     takenBy: (name: string) => `נלקח על ידי ${name}`,
     /** Not in the lab. */
     waiting: (n: number) => `ממתין לסיווג של ${n} פריטי מדיה`,
-    /** Not in the lab: a decision failed on the network. */
-    actionFailed: "הפעולה לא הצליחה. נסה שוב.",
   },
   decide: {
     dismiss: "סגירה ללא פעולה",
@@ -183,6 +198,8 @@ export const adminCopy = {
     deleted: "ההודעה נמחקה",
     /** Not in the lab: the sender deleted it; kept under a legal hold. */
     deletedByOwner: "נמחקה על ידי המשתמש",
+    /** Not in the lab: the transcript failed to load; a message case is not decided blind. */
+    failed: "לא הצלחנו לטעון את השיחה. אי אפשר להכריע בלי לראות אותה.",
   },
   expand: {
     title: "הצגת הודעות קודמות",
@@ -210,17 +227,21 @@ export const adminCopy = {
     title: "פסיקת צוות הסיווג",
     pill: (group: string) => `תוכן אסור · ${group} · רמה 3`,
     happened: "מה כבר קרה",
-    /**
-     * The lab says "removed from the post and from 2 identical copies"; case_get
-     * does not return the copy count. Only the post line is in the lab.
-     */
-    happenedValue: {
-      post: "המדיה הוסרה מהפוסט. הבייטים נשמרים 90 יום.",
-      comment: "המדיה הוסרה מהתגובה. הבייטים נשמרים 90 יום.",
-      message: "המדיה הוסרה מההודעה. הבייטים נשמרים 90 יום.",
-      profile_photo: "תמונת הפרופיל הוסרה. הבייטים נשמרים 90 יום.",
-      user: "המדיה הוסרה. הבייטים נשמרים 90 יום.",
-    } satisfies Record<TargetKind, string>,
+    reviewer: "סוקר",
+    source: "מקור המשימה",
+    /** "חשד לתוכן אסור (AI)": AI-raised task reasons get the suffix. */
+    sourceAi: (reason: string) => `${reason} (AI)`,
+    /** Only the post line with copies is in the lab; the other targets and the copy-less forms are not. */
+    happenedValue: (target: TargetKind, copies: number) =>
+      `${
+        {
+          post: "המדיה הוסרה מהפוסט",
+          comment: "המדיה הוסרה מהתגובה",
+          message: "המדיה הוסרה מההודעה",
+          profile_photo: "תמונת הפרופיל הוסרה",
+          user: "המדיה הוסרה",
+        }[target]
+      }${copies === 1 ? " ומעותק זהה אחד" : copies > 1 ? ` ומ-${copies} עותקים זהים` : ""}. הבייטים נשמרים 90 יום.`,
     lock: "התמונה אינה מוצגת באזור הניהול.",
     lockRest: "ההכרעה כאן היא על המשתמש, על בסיס פסיקת הסוקר.",
     post: "הפוסט",
@@ -296,8 +317,7 @@ export const adminCopy = {
   },
   appeal: {
     original: "ההחלטה המקורית",
-    /** The lab adds "decided by {name}"; case_get does not return the decider. */
-    decidedOn: (date: string) => date,
+    decidedBy: (name: string | null, date: string) => (name ? `הוחלט על ידי ${name} · ${date}` : date),
     penalty: "עונש",
     until: (date: string) => `עד ${date}`,
     rule: "כלל",
@@ -315,6 +335,11 @@ export const adminCopy = {
     note: "נימוק",
     footer: "ההחלטה תישמר ביומן. המשתמש יקבל את התוצאה בתיבת הדואר כשתיפתח.",
     save: "שמירת ההכרעה",
+    /** Not in the lab: a plain admin saves a note on a ban appeal. */
+    saveNote: "שמירת הערה",
+    /** Not in the lab: notes left on the case. */
+    notes: "הערות בתיק",
+    noteBy: (name: string, when: string) => `${name} · ${when}`,
   },
   user: {
     crumb: "משתמשים",
@@ -325,7 +350,12 @@ export const adminCopy = {
     expires: (date: string) => `פגה ב-${date}`,
     expired: "פגה",
     appealPending: "ערעור ממתין",
-    columns: { at: "תאריך", decision: "החלטה", rule: "כלל", appeal: "ערעור" },
+    columns: { at: "תאריך", decision: "החלטה", rule: "כלל", by: "על ידי", appeal: "ערעור" },
+    /** "+ הסרת תגובה" (lab); the other kinds are not in the lab. */
+    plusRemoval: { post: "הסרת פוסט", comment: "הסרת תגובה", message: "הסרת הודעה", user: "הסרת תוכן", profile_photo: "הסרת תמונה" } satisfies Record<
+      TargetKind,
+      string
+    >,
     appealState: {
       pending: "ממתין",
       /** Not in the lab. */
@@ -335,8 +365,7 @@ export const adminCopy = {
     },
     reports: "דיווחים",
     filed: "דיווחים שהגיש",
-    /** The lab says "4 ב-90 יום"; user_get counts all time. */
-    filedValue: (n: number, pct: number) => `${n} · ${pct}% נדחו`,
+    filedValue: (n: number, pct: number) => `${n} ב-90 יום · ${pct}% נדחו`,
     received: "דיווחים עליו",
     receivedValue: (n: number, upheld: number) => `${n} ב-90 יום · ${upheld} מוצדקים`,
     openCases: "תיקים פתוחים",
@@ -421,6 +450,19 @@ export const adminCopy = {
     /** Not in the lab. */
     empty: "אין רשומות בטווח הזה",
   },
+  /** Not in the lab: why an action was refused (AdminErrorCode). */
+  errors: {
+    forbidden: "אין לך הרשאה לפעולה הזו.",
+    needs_take: "הנעילה שלך על התיק פגה. אפשר לקחת אותו מחדש.",
+    needs_senior: "הפעולה דורשת מנהל בכיר.",
+    needs_reason: "צריך לכתוב נימוק.",
+    invalid: "השרת דחה את הפרטים. בדוק ונסה שוב.",
+    taken_by_other: "מנהל אחר לקח את התיק. הנתונים נטענו מחדש.",
+    resolved: "התיק כבר טופל. הנתונים נטענו מחדש.",
+    not_found: "התיק לא נמצא.",
+    stale: "התיק השתנה בינתיים. הנתונים נטענו מחדש; בדוק ונסה שוב.",
+    network: "הפעולה לא הצליחה. נסה שוב.",
+  } satisfies Record<AdminErrorCode, string>,
   time: {
     today: "היום",
     yesterday: "אתמול",
