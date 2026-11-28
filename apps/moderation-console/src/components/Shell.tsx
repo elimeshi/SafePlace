@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useSession } from "../auth/SessionContext";
 import type { Area } from "../auth/state";
 import { shellCopy } from "../copy/shell";
@@ -51,6 +51,7 @@ export interface ShellProps {
 /** The locked console frame: side rail at the inline start (right in RTL), top bar, body. */
 export function Shell({ area, nav, title, crumb, topRight, counts, overlay, children }: ShellProps) {
   const { state, signOut } = useSession();
+  const navigate = useNavigate();
   const me = state?.me;
   const role = me?.role ?? "reviewer";
   const adminInReview = area === "review" && role !== "reviewer";
@@ -118,10 +119,18 @@ export function Shell({ area, nav, title, crumb, topRight, counts, overlay, chil
             {topRight !== undefined
               ? topRight
               : area === "admin" && (
-                  <label className="c-search">
+                  <form
+                    className="c-search"
+                    role="search"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const q = String(new FormData(e.currentTarget).get("q") ?? "").trim();
+                      if (q) navigate(`/admin/users?q=${encodeURIComponent(q)}`);
+                    }}
+                  >
                     <Icon name="search" />
-                    <input type="search" placeholder={shellCopy.search} aria-label={shellCopy.search} />
-                  </label>
+                    <input name="q" type="search" placeholder={shellCopy.search} aria-label={shellCopy.search} />
+                  </form>
                 )}
           </header>
           <main className="c-body">{children}</main>
