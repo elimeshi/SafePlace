@@ -31,6 +31,7 @@ export function postContextOf(p: PostFixture): PostContext {
     sourceKind: p.sourceKind,
     authorBanned: USER_BY_ID.get(p.authorId)?.banned ?? false,
     removed: p.removed ?? false,
+    deletedByOwner: false,
   };
 }
 
@@ -82,6 +83,7 @@ export function expectedMedia(u: UserFixture, m: MediaFixture): ExpectedMedia {
     exposure: m.exposure,
     isWithinViewersFamilySpace: m.familySpaceId !== null && v.familySpaceMemberships.has(m.familySpaceId),
     uploaderId: m.uploaderId,
+    parentGone: false,
   };
   const rowPresent = isMediaRowVisible(v, media);
   const contentVisible = rowPresent && canViewMedia(v, media);

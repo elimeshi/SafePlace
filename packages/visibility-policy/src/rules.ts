@@ -75,7 +75,7 @@ export function isAudienceSetValid(audiences: readonly ContentAudience[]): boole
  * author included: a ban hides the person's content until an appeal restores it.
  */
 export function canViewPost(viewer: Viewer, post: PostContext): boolean {
-  if (viewer.banned || post.authorBanned || post.removed) return false;
+  if (viewer.banned || post.authorBanned || post.removed || post.deletedByOwner) return false;
   if (post.status === "draft") return viewer.userId === post.authorId;
   if (viewer.blockedUsers.has(post.authorId)) return false;
   return viewerSatisfiesExposure(viewer, post.exposure);
@@ -89,6 +89,7 @@ export function canViewComment(viewer: Viewer, comment: CommentContext): boolean
   return (
     !comment.authorBanned &&
     !comment.removed &&
+    !comment.deletedByOwner &&
     canViewPost(viewer, comment.post) &&
     !viewer.blockedUsers.has(comment.authorId) &&
     !viewer.mutedUsers.has(comment.authorId)
@@ -238,8 +239,9 @@ export function canViewMedia(
   // exposure, or their own filter settings. This subsumes the frozen
   // (pending_review) uploader case that used to be a separate caller concern.
   // Removed media is the one exception: it is hidden from the uploader too
-  // (Phase 8 plan §2 fork 22). A banned viewer sees nothing, their own included.
-  if (viewer.banned) return false;
+  // (Phase 8 plan §2 fork 22). A banned viewer sees nothing, their own included,
+  // and media whose parent is gone is gone for its uploader too.
+  if (viewer.banned || media.parentGone) return false;
   if (viewer.userId === media.uploaderId) return media.classification !== "removed";
 
   return (
@@ -258,9 +260,9 @@ export function canViewMedia(
  */
 export function isMediaRowVisible(
   viewer: Viewer,
-  media: Pick<MediaItemContext, "classification" | "exposure" | "uploaderId">
+  media: Pick<MediaItemContext, "classification" | "exposure" | "uploaderId" | "parentGone">
 ): boolean {
-  if (viewer.banned) return false;
+  if (viewer.banned || media.parentGone) return false;
   if (viewer.userId === media.uploaderId) return true;
   if (viewer.blockedUsers.has(media.uploaderId)) return false;
   if (media.classification === "pending_review" || media.classification === "removed") return false;

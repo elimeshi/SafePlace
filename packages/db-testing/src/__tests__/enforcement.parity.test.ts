@@ -149,6 +149,8 @@ const WRITES: Write[] = [
     sql: `insert into public.messages (conversation_id, sender_id, text) values ($2, $1, 'm')`,
     params: (a) => [a.id, a.conversation],
   },
+  // Unsending is not messaging: a suspended user may still unsend (6b review).
+  { action: "interaction", label: "unsend a message", sql: `update public.messages set deleted_for_everyone = true where id = $1`, params: (a) => [a.message] },
   { action: "message", label: "edit a message", sql: `update public.messages set text = 'e' where id = $1`, params: (a) => [a.message] },
   {
     action: "message",

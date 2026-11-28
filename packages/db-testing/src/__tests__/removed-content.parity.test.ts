@@ -33,30 +33,37 @@ const extraViewer = (id: string, key: string, banned = false): UserFixture =>
   ({ key, id, gender: "male", filter: resolveDefaultFilterSettings("male"), follows: [], groups: [], familySpaces: [], banned }) as unknown as UserFixture;
 const VIEWERS: UserFixture[] = [...USERS, extraViewer(BANNED, "banned", true), extraViewer(AVATAR_REMOVED_OWNER, "avatarRemovedOwner")];
 
-const pub = (authorId: string, flags: { authorBanned?: boolean; removed?: boolean } = {}): PostContext => ({
+const pub = (authorId: string, flags: { authorBanned?: boolean; removed?: boolean; deletedByOwner?: boolean } = {}): PostContext => ({
   authorId,
   status: "published",
   exposure: [{ kind: "public" }],
   sourceKind: "profile",
   authorBanned: flags.authorBanned ?? false,
   removed: flags.removed ?? false,
+  deletedByOwner: flags.deletedByOwner ?? false,
 });
 
 const POSTS: { id: string; ctx: PostContext }[] = [
   { id: hx("8b0"), ctx: pub(BANNED, { authorBanned: true }) },
   { id: hx("8b1"), ctx: pub(USER.author.id, { removed: true }) },
   { id: hx("8b2"), ctx: pub(USER.author.id) }, // live control; carries the removed media
+  { id: hx("8b3"), ctx: pub(USER.author.id, { deletedByOwner: true }) }, // deleted by its author under a hold
 ];
 const TARGET_CTX = pub(USER.author.id);
 const COMMENTS = [
-  { id: hx("8d0"), authorId: BANNED, authorBanned: true, removed: false },
-  { id: hx("8d1"), authorId: USER.maleUnfiltered.id, authorBanned: false, removed: true },
-  { id: hx("8d2"), authorId: USER.maleUnfiltered.id, authorBanned: false, removed: false }, // live control
+  { id: hx("8d0"), authorId: BANNED, authorBanned: true, removed: false, deletedByOwner: false },
+  { id: hx("8d1"), authorId: USER.maleUnfiltered.id, authorBanned: false, removed: true, deletedByOwner: false },
+  { id: hx("8d2"), authorId: USER.maleUnfiltered.id, authorBanned: false, removed: false, deletedByOwner: false }, // live control
+  { id: hx("8d3"), authorId: USER.maleUnfiltered.id, authorBanned: false, removed: false, deletedByOwner: true },
 ];
-const REMOVED_MEDIA: { id: string; levels: ContentLevels | null }[] = [
-  { id: hx("8e0"), levels: { sex: 1, violence: 2, religion: 0, addictions: 0 } },
-  { id: hx("8e1"), levels: null },
+// Removed media on a live post, and general media whose post is gone (admin-removed, or kept after its author deleted it).
+const REMOVED_MEDIA: { id: string; levels: ContentLevels | null; classification: MediaClassification; postId: string }[] = [
+  { id: hx("8e0"), levels: { sex: 1, violence: 2, religion: 0, addictions: 0 }, classification: "removed", postId: hx("8b2") },
+  { id: hx("8e1"), levels: null, classification: "removed", postId: hx("8b2") },
+  { id: hx("8e2"), levels: { sex: 0, violence: 0, religion: 0, addictions: 0 }, classification: "general", postId: hx("8b1") },
+  { id: hx("8e3"), levels: { sex: 0, violence: 0, religion: 0, addictions: 0 }, classification: "general", postId: hx("8b3") },
 ];
+const parentGone = (m: { postId: string }): boolean => m.postId !== hx("8b2");
 const AVATARS = [
   { ownerId: BANNED, mediaId: hx("8f0"), classification: "general" as MediaClassification, ownerBanned: true },
   { ownerId: AVATAR_REMOVED_OWNER, mediaId: hx("8f1"), classification: "removed" as MediaClassification, ownerBanned: false },
@@ -80,8 +87,8 @@ beforeAll(async () => {
     await raw.query(
       `insert into public.media_items (id, post_id, uploader_id, storage_path, classification, classified_at,
                                        sex_level, violence_level, religion_level, addictions_level)
-       values ($1, $2, $3, $8, 'removed', now(), $4, $5, $6, $7)`,
-      [m.id, hx("8b2"), USER.author.id, l?.sex ?? null, l?.violence ?? null, l?.religion ?? null, l?.addictions ?? null, `media/${m.id}`]
+       values ($1, $2, $3, $8, $9, now(), $4, $5, $6, $7)`,
+      [m.id, m.postId, USER.author.id, l?.sex ?? null, l?.violence ?? null, l?.religion ?? null, l?.addictions ?? null, `media/${m.id}`, m.classification]
     );
     await raw.query(`insert into storage.objects (bucket_id, name, owner) values ('media', $1, $2)`, [`media/${m.id}`, USER.author.id]);
   }
@@ -97,6 +104,8 @@ beforeAll(async () => {
   }
   await raw.query(`update public.posts set removed_at = now() where id = $1`, [hx("8b1")]);
   await raw.query(`update public.comments set removed_at = now() where id = $1`, [hx("8d1")]);
+  await raw.query(`update public.posts set deleted_by_owner_at = now() where id = $1`, [hx("8b3")]);
+  await raw.query(`update public.comments set deleted_by_owner_at = now() where id = $1`, [hx("8d3")]);
   await raw.query(`update public.profiles set account_status = 'banned' where id = $1`, [BANNED]);
 });
 afterAll(async () => {
@@ -138,11 +147,12 @@ describe("media: removed media is hidden from everyone but its uploader, and nev
       const base = await idsVisible(u.id, `select id from public.media_items where id = any($1)`, ids);
       for (const m of REMOVED_MEDIA) {
         const media: MediaItemContext = {
-          classification: "removed",
+          classification: m.classification,
           levels: m.levels,
           exposure: [{ kind: "public" }],
           uploaderId: USER.author.id,
           isWithinViewersFamilySpace: false,
+          parentGone: parentGone(m),
         };
         const row = rows.find((r) => r.id === m.id);
         expect(row !== undefined, `${u.key} × ${m.id}: row in view`).toBe(isMediaRowVisible(viewerOf(u), media));
@@ -160,10 +170,10 @@ describe("media: removed media is hidden from everyone but its uploader, and nev
     const { rows } = await db.asUser(USER.author.id, (q) =>
       q.query<{ id: string; storage_path: string | null; is_filtered: boolean }>(
         `select id, storage_path, is_filtered from media_items_visible where id = any($1)`,
-        [REMOVED_MEDIA.map((m) => m.id)]
+        [REMOVED_MEDIA.filter((m) => !parentGone(m)).map((m) => m.id)]
       )
     );
-    expect(rows).toHaveLength(REMOVED_MEDIA.length);
+    expect(rows).toHaveLength(2);
     for (const r of rows) expect(r).toMatchObject({ storage_path: null, is_filtered: true });
   });
 });
