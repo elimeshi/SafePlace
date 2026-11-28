@@ -358,8 +358,15 @@ function CasePage({ id }: { id: string }) {
         </div>
       </div>
       {content?.deleted && <div className="c-muted" style={{ marginTop: 12 }}>{c.case.deleted}</div>}
+      {content?.deleted_by_owner && <div className="c-muted" style={{ marginTop: 12 }}>{c.case.deletedByOwner}</div>}
       {content?.removed && <div className="c-muted" style={{ marginTop: 12 }}>{c.case.removed}</div>}
     </>
+  );
+  const restored = k.pattern?.media_restored && (
+    <div className="c-banner red" style={{ background: "#FBF3E2", color: "#8A5A0B" }} role="status">
+      <Icon name="info" />
+      <span>{c.case.mediaRestored}</span>
+    </div>
   );
   const contentSmall = content && `${c.targets[content.kind]} · ${dm(content.created_at)} ${hm(content.created_at)}`;
 
@@ -368,7 +375,7 @@ function CasePage({ id }: { id: string }) {
   if (k.kind === "penalty_appeal" && k.appeal) {
     return (
       <AdminShell nav="cases" crumb={<Crumb k={k} />} topRight={topRight} overlay={toastEl(toast)}>
-        <AppealView k={k} live={live} busy={busy} subjectCard={subjectCard} onDecide={(o, to, note) => void run(async () => {
+        <AppealView k={k} live={live} busy={busy} banner={restored} subjectCard={subjectCard} onDecide={(o, to, note) => void run(async () => {
           await api.decideAppeal(k.id, o, to, note);
           finish();
         })} />
@@ -496,7 +503,10 @@ function CasePage({ id }: { id: string }) {
       }
     >
       <div className="c-cols">
-        <div className="c-colmain">{main}</div>
+        <div className="c-colmain">
+          {restored}
+          {main}
+        </div>
         <div className="c-colside">{side}</div>
       </div>
     </AdminShell>
@@ -589,6 +599,7 @@ function Transcript({ chat, name, onMore }: { chat: MessageContext | null; name:
               {(m.text || m.media.length === 0) && (
                 <div className={`c-msg${them}${m.reported ? " rep" : ""}`}>
                   {m.text ?? <span className="c-mute">{x.deleted}</span>}
+                  {m.deleted_by_owner && <small>{x.deletedByOwner}</small>}
                   {m.media.length === 0 && stamp}
                 </div>
               )}
@@ -614,12 +625,14 @@ function AppealView({
   k,
   live,
   busy,
+  banner,
   subjectCard,
   onDecide,
 }: {
   k: AdminCase;
   live: boolean;
   busy: boolean;
+  banner: ReactNode;
   subjectCard: ReactNode;
   onDecide: (o: AppealOutcome, reducedTo: (typeof DEFAULT_LADDER)[number] | null, note: string | null) => void;
 }) {
@@ -643,6 +656,7 @@ function AppealView({
   return (
     <div className="c-cols">
       <div className="c-colmain">
+        {banner}
         <Card icon="gavel" title={x.original} small={x.decidedOn(dmy(a.decided_at))}>
           <dl className="c-kv">
             <dt>{x.penalty}</dt>
@@ -660,11 +674,14 @@ function AppealView({
             )}
           </dl>
         </Card>
-        <Card icon="msg" title={x.userAppeal} small={dmy(k.created_at)}>
-          <p className="c-quote" style={{ margin: 0 }}>
-            "{a.note}"
-          </p>
-        </Card>
+        {/* A system-opened case (restored media) carries no user appeal text. */}
+        {!k.pattern?.system && (
+          <Card icon="msg" title={x.userAppeal} small={dmy(k.created_at)}>
+            <p className="c-quote" style={{ margin: 0 }}>
+              "{a.note}"
+            </p>
+          </Card>
+        )}
         <Card icon="check" title={x.decision}>
           {locked && (
             <div className="c-banner red" style={{ marginBottom: 12 }}>

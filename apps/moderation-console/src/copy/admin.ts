@@ -116,8 +116,12 @@ export const adminCopy = {
     closed: "התיק טופל",
     reported: "התוכן המדווח",
     noMedia: "אין מדיה בתוכן הזה.",
-    /** Not in the lab. */
-    deleted: "המשתמש מחק את התוכן. מוצג העותק שנשמר בעת הדיווח.",
+    /** Not in the lab: the row is gone; the case snapshot is shown. */
+    deleted: "התוכן נמחק. מוצג העותק שנשמר בעת הדיווח.",
+    /** Not in the lab: the owner deleted it; kept under a legal hold. */
+    deletedByOwner: "נמחק על ידי המשתמש",
+    /** Not in the lab: a classification appeal restored the image this penalty rests on. */
+    mediaRestored: "התמונה שוחזרה בערעור על הסיווג. יש לבדוק מחדש את העונש.",
     /** Not in the lab. */
     removed: "התוכן הוסר.",
     /** Not in the lab: a report on the account itself (its avatar is a chip). */
@@ -177,6 +181,8 @@ export const adminCopy = {
     reported: "ההודעה המדווחת",
     /** Not in the lab. */
     deleted: "ההודעה נמחקה",
+    /** Not in the lab: the sender deleted it; kept under a legal hold. */
+    deletedByOwner: "נמחקה על ידי המשתמש",
   },
   expand: {
     title: "הצגת הודעות קודמות",

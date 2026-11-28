@@ -84,7 +84,7 @@ const base = (id: string, over: Partial<AdminCase>): AdminCase => ({
   subject_user_id: uid(2),
   subject: subject("יעקב פרידמן", 1, "suspension_24h"),
   target_kind: "comment",
-  content: { kind: "comment", id: "x1", created_at: iso("2026-11-14T08:52:00"), removed: false, deleted: false },
+  content: { kind: "comment", id: "x1", created_at: iso("2026-11-14T08:52:00"), removed: false, deleted: false, deleted_by_owner: false },
   text: "אתה לא מבין כלום, עדיף שתשתוק לפני שיקרה לך משהו. כולם כבר יודעים מי אתה.",
   media: [],
   media_waiting: 0,
@@ -145,7 +145,7 @@ function caseFor(name: string): AdminCase {
         lane: "urgent",
         subject: subject("נתן וייס", 0, "warning"),
         target_kind: "message",
-        content: { kind: "message", id: "m6", created_at: iso("2026-11-13T21:15:00"), removed: false, deleted: false },
+        content: { kind: "message", id: "m6", created_at: iso("2026-11-13T21:15:00"), removed: false, deleted: false, deleted_by_owner: false },
         text: "אם תספר למישהו תצטער",
         report: { category: "dangerous_content", note: "קיבלתי ממנו איומים אחרי שביקשתי שיפסיק" },
         sibling_reports: [],
@@ -155,7 +155,7 @@ function caseFor(name: string): AdminCase {
         kind: "prohibited_media",
         subject: subject("מנחם לוי", 1, "suspension_24h"),
         target_kind: "post",
-        content: { kind: "post", id: "p1", created_at: iso("2026-11-14T10:05:00"), removed: false, deleted: false },
+        content: { kind: "post", id: "p1", created_at: iso("2026-11-14T10:05:00"), removed: false, deleted: false, deleted_by_owner: false },
         text: "תראו מה קרה אתמול בצומת. שיידעו כולם.",
         media: [{ id: "mi1", levels: null, removed: true }],
         report: null,
@@ -166,6 +166,11 @@ function caseFor(name: string): AdminCase {
     case "aCaseAppeal":
     case "aCaseAppealBan":
       return appeal(name === "aCaseAppealBan");
+    // Not a lab screen: the system-opened review of a penalty whose image was restored on appeal.
+    case "aCaseAppealRestored": {
+      const k = appeal(false);
+      return { ...k, pattern: { system: true, media_restored: true }, appeal: { ...k.appeal!, note: "media restored on classification appeal" } };
+    }
     case "aBanConfirm":
       return base("C-2044", { subject: subject("יעקב פרידמן", 3, "permanent_ban") });
     case "aMinors":
@@ -187,13 +192,15 @@ const CHAT: MessageContext = {
       ["subject", "2026-11-13T21:15", "אם תספר למישהו תצטער"],
     ] as const
   ).map(([from, t, text], i, all) => ({
-    id: `m${i + 1}`,
+    id: from === "other" ? null : `m${i + 1}`,
     from,
     created_at: iso(t),
     text,
     reported: i === all.length - 1,
+    deleted: false,
     removed: false,
     deleted_for_everyone: false,
+    deleted_by_owner: false,
     media: text === null ? [{ id: "mc1", levels: null, removed: false }] : [],
   })),
 };

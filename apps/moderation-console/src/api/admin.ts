@@ -94,7 +94,18 @@ export interface AdminCase {
     open_cases: number;
   } | null;
   target_kind: TargetKind | null;
-  content: { kind: TargetKind; id: string | null; created_at: string; removed: boolean; deleted: boolean } | null;
+  /**
+   * `deleted`: the row is gone and this is the snapshot taken at creation (id null).
+   * `deleted_by_owner`: the owner deleted it, the row is kept under a legal hold.
+   */
+  content: {
+    kind: TargetKind;
+    id: string | null;
+    created_at: string;
+    removed: boolean;
+    deleted: boolean;
+    deleted_by_owner: boolean;
+  } | null;
   text: string | null;
   media: MediaChip[];
   media_waiting: number;
@@ -115,18 +126,27 @@ export interface AdminCase {
     origin_case_id: string | null;
     requires_senior: boolean;
   } | null;
-  pattern: Record<string, unknown> | null;
+  /**
+   * Abuse-pattern numbers, or the restored-media flag: `media_restored` marks a
+   * penalty whose image a classification appeal restored; `system` marks a
+   * case the system opened for it (no user appeal text).
+   */
+  pattern: ({ system?: boolean; media_restored?: boolean } & Record<string, unknown>) | null;
   sibling_reports: { id: string; category: string; created_at: string }[];
 }
 
 export interface TranscriptMessage {
+  /** Null for the other party (an id would identify them) and for the snapshot. */
   id: string | null;
   from: "subject" | "other";
   created_at: string;
   text: string | null;
   reported: boolean;
+  /** The row is gone; the text is the case snapshot. */
+  deleted: boolean;
   removed: boolean;
   deleted_for_everyone: boolean;
+  deleted_by_owner: boolean;
   media: MediaChip[];
 }
 export interface MessageContext {
@@ -236,7 +256,10 @@ export interface AdminApi {
   take(caseId: string): Promise<string>;
   release(caseId: string): Promise<void>;
   get(caseId: string): Promise<AdminCase>;
-  /** The reported message and `before` earlier ones; more than 5 needs a reason (fork 25). */
+  /**
+   * The reported message and `before` earlier ones (5, 15, 25 … 105); past 5
+   * needs a reason, and each call goes at most 10 past what this admin opened (fork 25).
+   */
   messageContext(caseId: string, before: number, reason?: string): Promise<MessageContext>;
   revealReporter(caseId: string, reason: string): Promise<{ reporter_id: string; display_name: string | null }>;
   decide(caseId: string, decision: CaseDecision): Promise<{ resolution: string | null }>;
