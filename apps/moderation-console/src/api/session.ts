@@ -34,7 +34,7 @@ export interface ConsoleSessionApi {
   hasVerifiedTotp(): Promise<boolean>;
   signIn(email: string, password: string): Promise<AuthError | null>;
   /**
-   * Takes the session an invite link brings (`#access_token=…`, or `?code=…`) from `href`.
+   * Takes the session an invite or recovery link brings (`#access_token=…`, or `?code=…`) from `href`.
    * Without tokens it keeps a stored session; with none at all, or an error in the URL: `invalid_link`.
    */
   linkSession(href: string): Promise<AuthError | null>;

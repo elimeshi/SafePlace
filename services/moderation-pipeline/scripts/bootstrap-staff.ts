@@ -6,7 +6,8 @@
  *   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... [CONSOLE_URL=https://console.example] \
  *     pnpm --filter @safeplace/moderation-pipeline bootstrap-staff <email> <role> [display name] [--redirect <console url>]
  *
- * The link lands on <console url>/login/set-password (the URL must be in the
+ * A confirmed member with no verified 2FA factor (onboarding unfinished) gets a
+ * recovery link instead. The link lands on <console url>/login/set-password (the URL must be in the
  * project's Auth redirect allow-list); without one it lands on the Site URL.
  *
  * staff.members is written through moderation.staff_upsert_member, which
@@ -48,16 +49,31 @@ async function main(): Promise<void> {
     .rpc("staff_upsert_member", { p_user_id: user.id, p_role: role, p_display_name: displayName });
   if (memberError) throw new Error(`writing staff.members: ${memberError.message}`);
 
+  // Opening the invite confirms the email, so "confirmed" alone does not mean onboarded:
+  // without a verified TOTP factor the password may never have been set.
+  let type: "invite" | "recovery" = "invite";
   if (user.email_confirmed_at) {
-    console.log(`${email} is staff (${memberRole}); the account is already active, no invite link needed.`);
-    return;
+    const { data: factors, error: factorsError } = await admin.mfa.listFactors({ userId: user.id });
+    if (factorsError) throw new Error(`listing MFA factors: ${factorsError.message}`);
+    if (factors.factors.some((f) => f.status === "verified")) {
+      console.log(
+        `${email} is staff (${memberRole}); the account is already active, no link needed. ` +
+          "Password resets for enrolled staff are out of scope for 8a."
+      );
+      return;
+    }
+    type = "recovery";
   }
   if (!redirectTo) {
     console.warn("warning: no --redirect or CONSOLE_URL; the link lands on the project's Site URL, not the console's set-password page.");
   }
-  const { data: link, error: linkError } = await admin.generateLink({ type: "invite", email, options: { redirectTo } });
-  if (linkError) throw new Error(`generating invite link: ${linkError.message}`);
-  console.log(`${email} is staff (${memberRole}). One-time invite link, pass it on privately:`);
+  const { data: link, error: linkError } = await admin.generateLink({ type, email, options: { redirectTo } });
+  if (linkError) throw new Error(`generating ${type} link: ${linkError.message}`);
+  console.log(
+    type === "invite"
+      ? `${email} is staff (${memberRole}). One-time invite link, pass it on privately:`
+      : `${email} is staff (${memberRole}); onboarding unfinished — new set-password link, pass it on privately:`
+  );
   console.log(link.properties.action_link);
 }
 
