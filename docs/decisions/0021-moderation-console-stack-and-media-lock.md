@@ -44,10 +44,13 @@ staff role has a table grant anywhere.** (§4.2)
 **The blur is a wellbeing measure, not access control.** (fork 8) Images load
 blurred and grayscale. Reveal and colour are separate toggles, logged
 best-effort through `console.review_log_reveal`. The access control is the
-claim and the signed-URL policy.
+claim and the signed-URL policy. (Since the amendment below, the claim and the
+ticket proxy; there is no signed-URL policy.)
 
 A new package `@safeplace/console-client` wraps the `console.*` RPCs so the
-mobile app never bundles staff calls.
+mobile app never bundles staff calls. (Changed 2026-11-28, lead decision: the
+wrappers live in `apps/moderation-console/src/api/`. The mobile app never imports
+the console, so the separation holds without a package.)
 
 ## Alternatives considered
 

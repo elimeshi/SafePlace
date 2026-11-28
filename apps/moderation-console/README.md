@@ -32,7 +32,8 @@ or with fixtures.
 
 ## Dev fixtures (no backend)
 
-In dev builds, `?fixture=<name>` swaps both APIs for fakes. Fixture media is the
+In dev builds, `?fixture=<name>` swaps the session, review and admin APIs for
+fakes. Fixture media is the
 lab's abstract placeholder, never a photo.
 
 - **Session:** `login`, `mfa`, `mfaEnroll`, `deactivated`, `reviewer`, `admin`,
@@ -43,22 +44,34 @@ lab's abstract placeholder, never a photo.
   - `/review/task/t4?fixture=rTask|rTaskRevealed|rTaskGraphic|rTaskMulti|rProhibited|rSkip|rFeedback|rLockExpired|rError`;
   - `/review/history?fixture=rHistory`;
   - `/admin/enter-review?fixture=aEnterReview`.
+- **Admin screens** also use their lab names and run as the lab's senior admin.
+  Admin fixtures carry no media, only chips.
+  - `/admin/cases?fixture=aCases|aCasesEmpty|aLoading|aError`;
+  - `/admin/cases/<id>?fixture=aCaseReport|aCaseMessage|aExpandReason|aCaseProhibited|aCaseAppeal|aCaseAppealBan|aCaseAppealRestored|aPenalty|aBanConfirm|aMinors`;
+  - `/admin/users/<id>?fixture=aUser`;
+  - `/admin/audit?fixture=aAudit|aAuditEntry`.
 
 ## Structure
 
 - `src/App.tsx`: the routes and the role guard. A reviewer on `/admin/*` gets
   "no access", and the server refuses anyway.
   - `/admin` redirects to the cases in 8a.
-  - The admin case, user and audit screens are Task 14. Until then they are
-    placeholders; their RPCs (`console.case_*`, `user_*`, `audit_list`) exist.
-- `src/api/`: the interfaces the screens use (`session.ts`, `review.ts`), each
-  with a Supabase implementation over `supabase.schema('console').rpc(...)`.
-  Staff reach data only through `console.*` RPCs, which re-check role, active and
-  aal2 in SQL. The route guards here are defence in depth.
+  - The 8b pages (reviewers, classifier, settings, staff) are placeholders.
+- `src/api/`: the typed wrappers over `supabase.schema('console').rpc(...)`.
+  There is one interface per area: `session.ts`, `review.ts`, `admin.ts`. Screens
+  use only these interfaces.
+  - There is no separate `@safeplace/console-client` package (Task 10 decision):
+    the mobile app never imports this app, so staff calls never reach the phone
+    bundle.
+  - Staff reach data only through `console.*` RPCs, which re-check role, active
+    and aal2 in SQL. The route guards here are defence in depth.
 - `src/auth/`: the sign-in state machine (password → TOTP enroll or verify →
   aal2), probed through `console.me()`.
-- `src/pages/`: the auth screens and the review area (queue, task, history,
-  enter-review).
+- `src/pages/`:
+  - the auth screens;
+  - the review area (queue, task, history, enter-review);
+  - the admin area (`pages/admin/`): cases list, case view with the penalty, ban
+    confirm, minors and appeal dialogs, user page and search, and the audit log.
 - `src/components/`: Button, Field, Dialog, Table, Tabs, Pill, LevelPicker,
   MediaFrame, Shell, Empty, Icon.
 - `src/copy/*.ts`: all copy (ADR 0007). No Hebrew literals in components.
@@ -94,11 +107,10 @@ SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... \
   `moderation.staff_upsert_member`, which refuses app accounts and leaves an
   existing member untouched.
 - It prints a one-time invite link. Pass it on privately.
-- **Known gap:** the console has no accept-invite or set-password screen. Its
-  Supabase client does not read sessions from the URL. Until that screen
-  exists, set the account's password with the service role (for example
-  `auth.admin.updateUserById(id, { password })`) and pass it on privately.
-- On first sign-in the console asks the user to enroll TOTP.
+- The new staff member opens the invite link, sets a password
+  (`/login/set-password`), then enrolls 2FA (TOTP). The set-password screen
+  lands with its own change; until it is merged, an invite link cannot complete
+  onboarding.
 - Later invites are the 8b `POST /staff/invite` handler.
 
 SLA pause windows (Shabbat and Yom Tov, next 12 months) are seeded the same way
