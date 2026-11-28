@@ -13,7 +13,8 @@ port = 55321
 # PostgREST needs the moderation schema exposed for the worker's RPCs. Exposure
 # is not access: no client role holds usage on that schema or privileges on its
 # tables (migration 0008), so only a service-role request reaches anything.
-schemas = ["public", "graphql_public", "moderation"]
+# console holds the staff RPCs only (no tables); each one checks staff.require.
+schemas = ["public", "graphql_public", "moderation", "console"]
 
 [db]
 port = 55322
