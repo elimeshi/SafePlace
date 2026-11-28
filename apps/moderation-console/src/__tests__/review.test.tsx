@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CONTENT_GROUPS, type ContentGroup } from "@safeplace/visibility-policy";
@@ -8,7 +8,19 @@ import { reviewCopy as c } from "../copy/review";
 import { TaskRoute } from "../pages/review/TaskPage";
 import { fakeApi, fakeReview, renderAt, staff } from "./helpers";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+/**
+ * The claim clock (Date and the page's 1 s tick) under test control; setTimeout stays
+ * real so Testing Library's findBy/waitFor still poll. `pass(ms)` moves time and ticks.
+ */
+function controlClock() {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  return (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+}
 
 it.each([
   ["42501", "no active claim on this task", "not_claimed"],
@@ -106,16 +118,19 @@ it.each([
 });
 
 it("shows the lock-expired banner when claimed_until passes and disables the decision", async () => {
+  const pass = controlClock();
   renderTask({ get: async () => task({ claimedUntil: new Date(Date.now() + 300).toISOString() }) });
   const save = await button(c.task.save);
   expect(screen.queryByText(c.task.lockBanner)).toBeNull();
-  expect(await screen.findByText(c.task.lockBanner, undefined, { timeout: 2500 })).toBeTruthy();
+  pass(1000);
+  expect(screen.getByText(c.task.lockBanner)).toBeTruthy();
   for (const g of CONTENT_GROUPS) pick(g, "0");
   expect(save.disabled).toBe(true);
   expect(screen.getByRole("button", { name: c.task.reclaim })).toBeTruthy();
 });
 
 it("a lapsed claim drops the image back to blurred: after re-claiming it must be revealed (and logged) again", async () => {
+  const pass = controlClock();
   const logReveal = vi.fn(async () => {});
   renderTask({
     logReveal,
@@ -124,7 +139,8 @@ it("a lapsed claim drops the image back to blurred: after re-claiming it must be
   });
   fireEvent.click(await button(c.task.reveal));
   expect(await screen.findByText(c.task.stamp.gray)).toBeTruthy();
-  fireEvent.click(await screen.findByRole("button", { name: c.task.reclaim }, { timeout: 2500 }));
+  pass(2000);
+  fireEvent.click(screen.getByRole("button", { name: c.task.reclaim }));
   await waitFor(() => expect(screen.queryByRole("button", { name: c.task.reclaim })).toBeNull());
   expect(screen.getByText(c.task.stamp.blurred)).toBeTruthy();
   expect(logReveal).toHaveBeenCalledTimes(1);
