@@ -7,9 +7,11 @@ open question (§11): ask Eli, don't guess (CLAUDE.md §3).
 Branch: `phase-5a-personal`, from `origin/main` @ `ea20471` (Phase 8 plan and locked lab
 on main; Phase 8a is being implemented in parallel on `phase-8-admin`).
 
-Status: **plan approved by Eli 2026-11-23 (four design sections). Lab built
-(`docs/design/phase-5a-personal/personal-lab.html`, 45 screens), waiting for Eli's
-review and lock.** The same session implements the phase (roadmap "How we work").
+Status: **plan approved by Eli 2026-11-23; lab LOCKED by Eli 2026-11-28** (Q1–Q6 in §1,
+copy in §9 accepted as drafted). Reference PNGs: `docs/design/phase-5a-personal/reference/`
+(46 screens) plus 13 re-exported Phase 4 references (full-width posts). Implementation
+waits for Phase 8a to merge into `main`. The same session implements the phase (roadmap
+"How we work").
 
 **Dependency on Phase 8a.** This phase designs against Phase 8's data tier as written in
 `docs/plans/phase-8-admin-portal.md` §4.3–4.5: the `banned` account status,
@@ -519,7 +521,7 @@ wording):
 
 ## 11. Open questions
 
-- None visual. The §9 copy drafts wait for Eli.
+- None. The lab is locked and the copy accepted (2026-11-28).
 - The copy drafts in §9.
 
 ## Progress log
@@ -564,4 +566,9 @@ wording):
     but kept the radius).
   - Implementation adds a step: `packages/ui` `PostCard` + `Skeleton` and the feed list
     go full width, verified against the re-exported Phase 4 references.
-- Q5 locked: greyed "בקרוב". All visual questions locked; open: the §9 copy drafts, then the lock.
+- Q5 locked: greyed "בקרוב".
+- §9 copy accepted as drafted. **Lab LOCKED.** 46 reference PNGs exported to
+  `docs/design/phase-5a-personal/reference/` (Edge headless, 390×844, reduced motion
+  forced, `?bare=1&screen=<name>`; `feedPreview` excluded, the Phase 4 references cover
+  the feed). Each checked 390×844 and non-blank.
+- Next: Phase 8a merge into `main`, then rebase and implement (§8 from step 3).

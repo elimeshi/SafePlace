@@ -641,8 +641,8 @@ function seg5(list) {
   return list.map(q => `<div class="q"><span class="t">${q.t}</span>${q.why ? `<p class="why">${q.why}</p>` : ''}<div class="seg">${q.opts.map(([v, l]) => `<button class="${V[q.k] === v ? 'active' : ''}" onclick="setV('${q.k}','${v}')">${l}</button>`).join('')}</div></div>`).join('');
 }
 function renderPanel() {
-  document.getElementById('panel').innerHTML = `<div class="brand"><h1>Safe·Place — Personal area lab</h1><small>Phase 5a · personal area, profile, settings, content filter, blocks · 390×844 · "Indigo Nights" tokens · Phase 4 phone CSS verbatim · images are placeholders only</small></div>` +
-    `<div class="q"><p class="why" style="color:#f5c451">Every Hebrew string on the phones is <b>Eli's product copy, drafted by engineering</b> (plan §9). Edit freely.</p></div>` +
+  document.getElementById('panel').innerHTML = `<div class="brand"><h1>Safe·Place — Personal area lab</h1><small>LOCKED 2026-11-28 · Phase 5a · personal area, profile, settings, content filter, blocks · 390×844 · "Indigo Nights" tokens · Phase 4 phone CSS verbatim · images are placeholders only</small></div>` +
+    `<div class="q"><p class="why" style="color:#f5c451">Hebrew copy: drafted by engineering, <b>accepted by Eli 2026-11-28</b> (plan §9).</p></div>` +
     `<div class="q"><span class="t">Open design questions</span></div>` + seg5(Q5) +
     `<div class="q"><span class="t" style="margin-top:10px">State controls (not design choices)</span></div>` + seg5(STATE5) +
     `<div class="q"><span class="t">Screens</span><p class="why">${ORDER.map(k => `<a href="?bare=1&screen=${k}" style="color:#22c3d6">${k}</a>`).join(' · ')}</p></div>`;
