@@ -56,17 +56,20 @@ plumbing (P).
 - **Images:** Eli never views images. Every avatar photo and post image is a placeholder
   (abstract scene or a striped block). The 12 avatar presets are geometric patterns drawn
   in code: no people, no figures.
-- **Open visual questions** (lab panel; the default is shown until Eli locks):
-  - Q1 profile header layout: centred / side-by-side;
+- **Visual questions** (lab panel; Eli's locks 2026-11-28 in bold):
+  - Q1 profile header layout: **centred**;
   - Q2 level picker: **three radio cards with text** (Eli 2026-11-28: each option's
     meaning is visible without switching);
   - Q3 settings / personal-area lists: **flat full-width rows** (Eli 2026-11-28);
-  - Q4 grid spacing: 2 px gutters / 6 px gutters with rounded tiles;
-  - Q5 "send message" on another user's profile: greyed "בקרוב" / hidden;
-  - Q6 post width: **full width** (Eli 2026-11-28: wider media, as on Instagram): no
-    radius, media edge to edge, an 8 px ground separator between posts. Changes the
-    locked Phase 4 soft card; whether it applies to the main feed and single post too is
-    open (§11). Lab screen `feedPreview` shows it on the feed.
+  - Q4 grid spacing: **2 px gutters**;
+  - Q5 "send message" on another user's profile: greyed "בקרוב" / hidden (open);
+  - Q6 post width: **full width, everywhere** (Eli 2026-11-28: wider media, as on
+    Instagram): no radius, media edge to edge, an 8 px ground separator between posts;
+    loading skeletons follow. Supersedes the Phase 4 soft card for posts on every
+    screen (main feed, single post, profile, saved). The Phase 4 feed lab carries it as
+    Q10 (locked); 13 of its 24 reference PNGs were re-exported 2026-11-28 (`expanded feed
+    menu own ownMenu post quote report reportSent scrolled share skeleton why`), so
+    `PostCard` and the feed must be updated in 5a to match them.
 - **After Eli locks it:** reference PNGs to `docs/design/phase-5a-personal/reference/`;
   implementation must match them pixel by pixel (`scripts/pixel-compare`, 390×844).
 - **Copy status:** every user-facing string in the lab is **Eli's product copy, drafted
@@ -402,7 +405,9 @@ All at 390×844, RTL, reduced-motion respected (sheets fade instead of slide). L
    follows insert policy).
 5. api-client (§6) with PGlite tests; `/wire-moderation` for the avatar surface.
 6. `packages/ui`: profile header, count row, tabs, grid tile, settings row and group,
-   level picker, typed-confirm field, preset avatar renderer, people row.
+   level picker, typed-confirm field, preset avatar renderer, people row. Full-width
+   posts (Q6): `PostCard`, `Skeleton` and the feed list, pixel-compared against the 13
+   re-exported Phase 4 references.
 7. Screens in order: personal area; public profile and About; edit profile and avatar;
    settings root, privacy, block list; content filter and double confirm (and the "why"
    sheet change); block menus; onboarding step 3. Remove the `hideWomenAccounts` row from
@@ -514,12 +519,7 @@ wording):
 
 ## 11. Open questions
 
-- **Full-width posts** (Q6). Eli 2026-11-28: if adopted, it applies everywhere (main
-  feed, single post, profile, saved). He compares it in both labs before deciding: Q6 here
-  and Q10 in `docs/design/phase-4-feed/feed-lab.html` (default there stays the locked
-  cards; checked pixel-identical to the Phase 4 references). If adopted, 5a changes the
-  shipped `PostCard` and re-exports the Phase 4 reference PNGs.
-- Lab panel Q1, Q4, Q5 (visual).
+- Lab panel Q5 ("send message" greyed or hidden).
 - The copy drafts in §9.
 
 ## Progress log
@@ -555,3 +555,13 @@ wording):
   (scope open, §11).
 - Eli asked where "report a user" is: it is in the profile "⋯" menu; the sheet it opens
   was missing, so `reportUser` was added (47 screens with `feedPreview`).
+- Eli compared full-width posts in both labs and approved them everywhere; Q1 centred and
+  Q4 2 px locked as the lab defaults.
+  - Feed lab: Q10 locked to full width. Before the switch, its default render was
+    checked pixel-identical to the old references (`feed`, `post`), so the re-export
+    method is the original one. 13 reference PNGs re-exported; the other 11 had no
+    pixel change. Skeleton cards made flat in both labs (they had lost their gutters
+    but kept the radius).
+  - Implementation adds a step: `packages/ui` `PostCard` + `Skeleton` and the feed list
+    go full width, verified against the re-exported Phase 4 references.
+- Open: Q5, the §9 copy drafts, then the lock.

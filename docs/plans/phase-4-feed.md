@@ -46,7 +46,9 @@ Branch: `phase-4-feed` (= Phase 3 tip `6a8dc34` + a tree-neutral merge of `origi
 - **Locked choices:**
   - Bottom tabs: Home / Search / Profile. Search and Profile open a "coming soon"
     placeholder screen.
-  - Soft cards: radius 24, shadow only, no border.
+  - Soft cards: radius 24, shadow only, no border. **Superseded for posts 2026-11-28
+    (Eli, Phase 5a):** posts are full width everywhere (feed-lab Q10; reference PNGs
+    re-exported; see `docs/plans/phase-5a-personal-area.md` §1).
   - An active like is indigo `#2E3A8C`.
   - Space-card header: solid group colour.
   - Family Space card: brand gradient (cyan → indigo) with a house icon.

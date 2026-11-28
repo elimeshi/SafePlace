@@ -485,6 +485,8 @@ svg.i{width:22px;height:22px;flex:0 0 auto;display:block}
 .pf-flat .card + .card{border-top:8px solid var(--c-bg)}
 .pf-flat .media{height:300px}
 .pf-flat .ph-filter{height:260px}
+.pf-flat .skc{border-radius:0;box-shadow:none}
+.pf-flat .skc + .skc{border-top:8px solid var(--c-bg)}
 </style>
 </head>
 <body>
@@ -617,11 +619,11 @@ Object.assign(G, {
 
 /* ---- variants: the open visual questions ---- */
 const Q5 = [
-  { k: 'hdr', t: 'Q1 · Profile header layout', why: '05 §2.1: large profile photo, name, numbers (no lists), bio, follow / message / about.', opts: [['center', 'Centred'], ['side', 'Side by side (photo + numbers)']] },
-  { k: 'lvl', t: 'Q2 · Content-level picker', why: 'Four groups × levels 0–2 (ADR 0018). One line explains the chosen level.', opts: [['seg', 'Segmented 0/1/2 + one line'], ['cards', 'Three radio cards with text']] },
-  { k: 'list', t: 'Q3 · Settings / personal-area lists', why: 'Phase 4 cards are soft (r24, shadow, no border).', opts: [['cards', 'Grouped white cards'], ['flat', 'Flat full-width rows']] },
-  { k: 'grid', t: 'Q4 · Photo grid', why: '05 §2.3: Instagram-style grid; only posts whose media this viewer may see (§2.6.2).', opts: [['tight', '2px gutters'], ['soft', '6px gutters, rounded']] },
-  { k: 'post', t: 'Q6 · Post width (Eli 2026-11-28: wants full width, like Instagram)', why: 'Phase 4 locked soft cards (r24, 14px gutters). Full width = media edge to edge, no radius, separators. Scope (main feed too, or only 5a screens) is open.', opts: [['flat', 'Full width'], ['soft', 'Phase 4 cards']] },
+  { k: 'hdr', t: 'Q1 · Profile header layout — LOCKED centred', why: '05 §2.1: large profile photo, name, numbers (no lists), bio, follow / message / about.', opts: [['center', 'Centred'], ['side', 'Side by side (photo + numbers)']] },
+  { k: 'lvl', t: 'Q2 · Content-level picker — LOCKED radio cards', why: 'Four groups × levels 0–2 (ADR 0018). One line explains the chosen level.', opts: [['seg', 'Segmented 0/1/2 + one line'], ['cards', 'Three radio cards with text']] },
+  { k: 'list', t: 'Q3 · Settings / personal-area lists — LOCKED flat', why: 'Phase 4 cards are soft (r24, shadow, no border).', opts: [['cards', 'Grouped white cards'], ['flat', 'Flat full-width rows']] },
+  { k: 'grid', t: 'Q4 · Photo grid — LOCKED 2px', why: '05 §2.3: Instagram-style grid; only posts whose media this viewer may see (§2.6.2).', opts: [['tight', '2px gutters'], ['soft', '6px gutters, rounded']] },
+  { k: 'post', t: 'Q6 · Post width — LOCKED full width (Eli 2026-11-28)', why: 'Phase 4 locked soft cards (r24, 14px gutters). Full width = media edge to edge, no radius, separators. Applies everywhere, incl. the Phase 4 feed (Q10 there).', opts: [['flat', 'Full width'], ['soft', 'Phase 4 cards']] },
   { k: 'msg', t: 'Q5 · "Send message" on a profile', why: '05 §2.1 "send message (if allowed)". Messages are Phase 7.', opts: [['soon', 'Greyed with בקרוב'], ['hidden', 'Hidden until Phase 7']] },
 ];
 const STATE5 = [
@@ -630,7 +632,8 @@ const STATE5 = [
 ];
 // Phase 4 choices, LOCKED 2026-10-19 — the helpers above read them.
 const P4 = { nav: 'tabs', card: 'soft', like: 'primary', shd: 'solid', fam: 'grad', plus: 'grad', ground: 'flat', compose: 'white', filter: 'soft' };
-// Picked by Eli 2026-11-28: lvl = cards (each option's meaning visible without switching), list = flat, post = flat (scope open).
+// LOCKED by Eli 2026-11-28: post = flat (everywhere, incl. the Phase 4 feed), hdr = center, lvl = cards (each option's
+// meaning visible without switching), list = flat, grid = tight. Still open: msg (Q5).
 const DEF5 = { post: 'flat', hdr: 'center', lvl: 'cards', list: 'flat', grid: 'tight', msg: 'soon', warn: 'loosen', gender: 'male' };
 const V = Object.fromEntries([...Object.entries(P4), ...Object.entries(DEF5)].map(([k, d]) => [k, params.get(k) || d]));
 

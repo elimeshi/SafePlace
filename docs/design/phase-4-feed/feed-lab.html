@@ -311,6 +311,8 @@ svg.i{width:22px;height:22px;flex:0 0 auto;display:block}
 .pf-flat .card + .card{border-top:8px solid var(--c-bg)}
 .pf-flat .media{height:300px}
 .pf-flat .ph-filter{height:260px}
+.pf-flat .skc{border-radius:0;box-shadow:none}
+.pf-flat .skc + .skc{border-top:8px solid var(--c-bg)}
 </style>
 </head>
 <body>
@@ -379,11 +381,11 @@ const Q = [
   { k: 'ground', t: 'Q7 · Feed background', why: 'Onboarding Welcome uses the light "Dual" wash; feeds usually sit on flat ground.', opts: [['flat', 'Flat #F3F5FC'], ['wash', 'Faint cyan wash at top']] },
   { k: 'compose', t: 'Q8 · Compose screen ground', why: 'Sign-up uses full-bleed gradient + glass. Compose is a working screen.', opts: [['white', 'White sheet'], ['glass', 'Full-bleed + glass']] },
   { k: 'filter', t: 'Q9 · Filtered-media placeholder', why: 'Old design system used diagonal stripes + eye. Text stays visible either way.', opts: [['soft', 'Soft indigo panel'], ['stripes', 'Diagonal stripes']] },
-  { k: 'pw', t: 'Q10 · Post width (open, Eli 2026-11-28)', why: 'Phase 5a question: full-width posts like Instagram (media edge to edge, no radius, 8px ground separator), applied everywhere. Compare with the locked cards; same switch in the Phase 5a lab.', opts: [['soft', 'Cards (locked)'], ['flat', 'Full width']] },
+  { k: 'pw', t: 'Q10 · Post width — LOCKED full width (Eli 2026-11-28, Phase 5a)', why: 'Full-width posts like Instagram (media edge to edge, no radius, 8px ground separator), everywhere. Replaces the soft cards of Q2 for posts; Q2 still governs nothing else. Same switch as Q6 in the Phase 5a lab.', opts: [['flat', 'Full width'], ['soft', 'Cards (2026-10-19)']] },
 ];
 const params = new URLSearchParams(location.search);
 // LOCKED by Eli 2026-10-19 — these are the shipped choices; the other options stay viewable for reference only.
-const LOCKED = { nav: 'tabs', card: 'soft', like: 'primary', shd: 'solid', fam: 'grad', plus: 'grad', ground: 'flat', compose: 'white', filter: 'soft', pw: 'soft' /* pw: open question from Phase 5a, not locked */ };
+const LOCKED = { nav: 'tabs', card: 'soft', like: 'primary', shd: 'solid', fam: 'grad', plus: 'grad', ground: 'flat', compose: 'white', filter: 'soft', pw: 'flat' /* pw: locked by Eli 2026-11-28 in Phase 5a */ };
 const V = Object.fromEntries(Q.map(q => [q.k, params.get(q.k) || LOCKED[q.k]]));
 
 function renderPanel() {
