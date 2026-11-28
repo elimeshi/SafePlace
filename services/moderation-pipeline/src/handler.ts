@@ -26,6 +26,7 @@ import { createStubLocalizer } from "./regions";
 import { createSharpRedactor } from "./redactor";
 import { drainOnce, type DrainSummary, type Logger, type RedactionDeps } from "./worker";
 import { sweepOrphans, type SweepSummary } from "./sweep";
+import { createReviewMediaHandler, createSupabaseReviewMediaSource, REVIEW_MEDIA_PATH } from "./review-media";
 
 export interface PipelineEnv {
   SUPABASE_URL?: string;
@@ -34,6 +35,8 @@ export interface PipelineEnv {
   VISION_MODEL_API_KEY?: string;
   MODERATION_WORKER_SECRET?: string;
   MODERATION_WORKER_ID?: string;
+  /** The moderation console's origin, the only one granted CORS on /review/media. */
+  REVIEW_CONSOLE_ORIGIN?: string;
 }
 
 /**
@@ -210,12 +213,28 @@ export function createClassificationHandler(
   };
 }
 
-/** Convenience wiring for a deployment target that just needs a fetch handler. */
+/**
+ * Convenience wiring for a deployment target that just needs a fetch handler:
+ * GET /review/media is the console's media proxy; every other request is the
+ * scheduler's drain call.
+ */
 export function createHandlerFromEnv(
   env: PipelineEnv
 ): (request: Request) => Promise<Response> {
-  return createClassificationHandler({
+  const drain = createClassificationHandler({
     secret: env.MODERATION_WORKER_SECRET,
     run: () => runClassificationPass(env),
   });
+  const media = createReviewMediaHandler({
+    source:
+      env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY
+        ? createSupabaseReviewMediaSource(
+            createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
+              auth: { persistSession: false, autoRefreshToken: false },
+            })
+          )
+        : null,
+    consoleOrigin: env.REVIEW_CONSOLE_ORIGIN,
+  });
+  return (request) => (new URL(request.url).pathname === REVIEW_MEDIA_PATH ? media(request) : drain(request));
 }

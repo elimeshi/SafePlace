@@ -329,10 +329,12 @@ Write a TDD test for each item. One commit:
 
 Contents (phase plan §4.2, review block):
 - `console` schema;
-- `review_list`, `review_claim`, `review_release`, `review_get`, `review_media_path`,
+- `review_list`, `review_claim`, `review_release`, `review_get`, `review_media_ticket`,
   `review_log_reveal`, `review_decide`, `review_skip`, `review_my_history`,
-  `review_enter`;
-- the storage SELECT policy calling `visibility.can_sign_review_media(name)`.
+  `review_enter`, `me`;
+- `moderation.review_media_tickets` and `moderation.redeem_review_media_ticket`
+  (service role), redeemed by the pipeline service's `GET /review/media` proxy. No
+  storage policy and no path for staff (ADR 0021 amendment 2026-11-28).
 
 `review_decide`:
 - writes `media_decisions` for the item and every SHA-256 copy;

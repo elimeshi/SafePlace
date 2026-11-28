@@ -33,11 +33,9 @@ staff role has a table grant anywhere.** (§4.2)
 
 **Media is signed only under an active claim.** (§4.2)
 
-- `console.review_media_path` returns a storage path only when the caller
-  holds the task's active claim. It writes a `media_open` audit row.
-- A `storage.objects` SELECT policy lets a staff caller sign a path only when
-  `visibility.can_sign_review_media(path)` holds. Signed URLs live 60 seconds,
-  set by the client and enforced again by the policy.
+- Superseded by the amendment below (2026-11-28): reviewers get a 60-second
+  ticket under an active claim, never a storage path or a signed URL, and the
+  pipeline service's media proxy streams the bytes.
 - An admin also needs a `staff.review_entries` row for the current session:
   the per-session acknowledgement after the warning ("this leads to possibly
   improper media") and an explicit confirm.
@@ -81,3 +79,42 @@ mobile app never bundles staff calls.
 - Deployment to a static host belongs to production plumbing; 8a runs
   locally.
 - Staff review of flagged media stays on legal tracker items #7 and #21.
+
+## Amendment 2026-11-28: tickets and a media proxy, no paths or signed URLs
+
+A security review of the review API found two problems with "media is signed
+only under an active claim":
+
+- **The storage path names the uploader.** Paths are `<uploader uuid>/<key>`
+  (`api-client` `uploadMedia`), so a reviewer holding a path holds the
+  uploader's identity, which fork 10 keeps from them. Every signed URL carries
+  the path too.
+- **A signed URL is a bearer link of any lifetime.** RLS is evaluated when the
+  URL is signed and cannot see the requested expiry, so "60 seconds, enforced
+  again by the policy" could not hold. The link outlives the claim and works
+  for anyone it is passed to.
+
+**Decision: reviewers never see a path or a signed URL.**
+
+- The `storage.objects` review policy and `console.review_media_path` are
+  dropped.
+- `console.review_media_ticket(task_id, media_item_id)` needs the caller's
+  active claim on that media's task (same parent content) and returns a ticket
+  id: a row in `moderation.review_media_tickets` that expires after 60 seconds.
+  It writes the `review.media_open` audit row.
+- The pipeline service serves `GET /review/media?ticket=<id>` beside the
+  worker (same Request → Response shape, ADR 0009). With the service role it
+  calls `moderation.redeem_review_media_ticket`, which returns the object only
+  while the ticket is unexpired and its holder is still active staff with an
+  active claim on the task (an admin also with that session's review entry).
+  It then downloads the object and streams it with `Cache-Control: no-store,
+  private`, `Content-Disposition: inline`, a raster image or video content type
+  (anything else becomes `application/octet-stream`), and no path in any
+  header. Any failure is a bare 404. CORS is granted to the configured console
+  origin (`REVIEW_CONSOLE_ORIGIN`) only.
+- A ticket can be redeemed again until it expires, so an `<img>` may refetch.
+  Expired tickets are purged when new ones are issued.
+
+A leaked ticket is worth at most 60 seconds and dies with the claim. The proxy
+adds one hop per image, which the 10-minute claim and the small image count per
+task make negligible.
