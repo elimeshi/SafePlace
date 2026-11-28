@@ -8,10 +8,13 @@ import type { ConsoleMe, ConsoleSessionApi } from "../api/session";
 const reviewer: ConsoleMe = { role: "reviewer", active: true, display_name: "רחל אדלר", aal: "aal2", review_entered: false };
 const senior: ConsoleMe = { role: "senior_admin", active: true, display_name: "אלי מ.", aal: "aal2", review_entered: false };
 
-const FIXTURES: Record<string, { session: boolean; me?: ConsoleMe; totp?: boolean }> = {
+const FIXTURES: Record<string, { session: boolean; me?: ConsoleMe; totp?: boolean; link?: "invalid_link" }> = {
   login: { session: false },
   mfa: { session: true, me: { ...reviewer, aal: "aal1" }, totp: true },
   mfaEnroll: { session: true, me: { ...reviewer, aal: "aal1" }, totp: false },
+  // Not in the lab; open at /login/set-password: a new senior admin from the invite link, and an expired link.
+  setPassword: { session: true, me: { ...senior, aal: "aal1" }, totp: false },
+  inviteExpired: { session: false, link: "invalid_link" },
   deactivated: { session: true, me: { ...reviewer, active: false, aal: "aal1" } },
   reviewer: { session: true, me: reviewer },
   admin: { session: true, me: senior },
@@ -35,6 +38,8 @@ export function fixtureApi(name: string): ConsoleSessionApi {
     },
     hasVerifiedTotp: async () => f.totp ?? true,
     signIn: async () => "invalid_credentials",
+    linkSession: async () => f.link ?? null,
+    setPassword: async () => null,
     enrollTotp: async () => ({ factorId: "fixture", secret: "JBSWY3DPEHPK3PXP", qr: null }),
     verifyTotp: async () => "invalid_code",
     signOut: async () => {},

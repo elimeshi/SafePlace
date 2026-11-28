@@ -33,10 +33,28 @@ export const authCopy = {
     body: "החשבון שלך בקונסולה אינו פעיל יותר. אם לדעתך זו טעות, פנה למנהל הצוות.",
     back: "חזרה למסך הכניסה",
   },
+  /** Not in the lab: the invite link's landing (/login/set-password), in the login card. */
+  setPassword: {
+    title: "הגדרת סיסמה",
+    body: "ברוך הבא לצוות. בחר סיסמה לחשבון הקונסולה שלך, ואחר כך נגדיר אימות דו-שלבי.",
+    password: "סיסמה חדשה",
+    confirm: "הסיסמה שוב",
+    rule: "לפחות 12 תווים.",
+    mismatch: "הסיסמאות אינן תואמות.",
+    submit: "שמירת הסיסמה",
+  },
+  /** Not in the lab: an expired, used or broken invite link. */
+  invalidLink: {
+    title: "קישור ההזמנה אינו תקף",
+    body: "ייתכן שפג תוקפו או שכבר נעשה בו שימוש. בקש מהמנהל הבכיר שלך הזמנה חדשה.",
+    back: "חזרה למסך הכניסה",
+  },
   /** Not in the lab: error lines, shown in the lab's red banner style. */
   errors: {
     invalid_credentials: "האימייל או הסיסמה שגויים.",
     invalid_code: "הקוד שגוי או שפג תוקפו. נסה שוב.",
+    invalid_link: "קישור ההזמנה אינו תקף. בקש מהמנהל הבכיר שלך הזמנה חדשה.",
+    weak_password: "הסיסמה חלשה מדי. בחר סיסמה ארוכה ומגוונת יותר.",
     network: "אין חיבור כרגע. נסה שוב בעוד רגע.",
     rate_limited: "יותר מדי ניסיונות. נסה שוב בעוד כמה דקות.",
     not_staff: "החשבון הזה אינו חשבון צוות.",

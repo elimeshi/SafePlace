@@ -3,7 +3,7 @@ import { useSession } from "./auth/SessionContext";
 import { AUTH_PATH, areaAccess, homePath, type Area } from "./auth/state";
 import type { NavKey } from "./components/Shell";
 import { shellCopy } from "./copy/shell";
-import { AuthRoute, SessionError } from "./pages/Auth";
+import { AuthRoute, SessionError, SetPasswordRoute } from "./pages/Auth";
 import { NoAccess, Placeholder } from "./pages/Placeholder";
 import { AuditPage } from "./pages/admin/AuditPage";
 import { CaseRoute } from "./pages/admin/CasePage";
@@ -51,6 +51,7 @@ const ADMIN_PAGES: ReadonlyArray<readonly [string, NavKey | undefined, string]> 
 export function AppRoutes() {
   return (
     <Routes>
+      <Route path="/login/set-password" element={<SetPasswordRoute />} />
       <Route path="/login/*" element={<AuthRoute />} />
       <Route element={<RequireStaff />}>
         <Route index element={<Home />} />

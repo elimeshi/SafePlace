@@ -16,7 +16,7 @@ export interface ConsoleMe {
   review_entered: boolean;
 }
 
-export type AuthError = "invalid_credentials" | "invalid_code" | "rate_limited" | "network";
+export type AuthError = "invalid_credentials" | "invalid_code" | "invalid_link" | "weak_password" | "rate_limited" | "network";
 
 /** `signed_out` ends the session at once; `changed` asks for a re-resolve (sign-in, refresh, MFA, user update). */
 export type SessionEvent = "signed_out" | "changed";
@@ -33,6 +33,12 @@ export interface ConsoleSessionApi {
   me(): Promise<ConsoleMe>;
   hasVerifiedTotp(): Promise<boolean>;
   signIn(email: string, password: string): Promise<AuthError | null>;
+  /**
+   * Takes the session an invite link brings (`#access_token=…`, or `?code=…`) from `href`.
+   * Without tokens it keeps a stored session; with none at all, or an error in the URL: `invalid_link`.
+   */
+  linkSession(href: string): Promise<AuthError | null>;
+  setPassword(password: string): Promise<AuthError | null>;
   enrollTotp(): Promise<TotpEnrollment>;
   /** Verifies a code against `factorId`, or against the verified TOTP factor when omitted. */
   verifyTotp(code: string, factorId?: string): Promise<AuthError | null>;
@@ -73,6 +79,29 @@ export function supabaseSessionApi(supabase: SupabaseClient): ConsoleSessionApi 
     async signIn(email, password) {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       return authError(error, "invalid_credentials");
+    },
+    async linkSession(href) {
+      const url = new URL(href);
+      const p = new URLSearchParams(url.hash.slice(1));
+      url.searchParams.forEach((v, k) => p.has(k) || p.set(k, v));
+      // An expired or used link comes back with error/error_code (Supabase's otp_expired).
+      if (p.has("error") || p.has("error_code")) return "invalid_link";
+      const code = p.get("code");
+      const access_token = p.get("access_token");
+      const refresh_token = p.get("refresh_token");
+      // Read here, not by detectSessionInUrl, so only this page ever takes a session from a URL.
+      const { error } = code
+        ? await supabase.auth.exchangeCodeForSession(code)
+        : access_token && refresh_token
+          ? await supabase.auth.setSession({ access_token, refresh_token })
+          : { error: null };
+      if (error) return authError(error, "invalid_link");
+      const { data } = await supabase.auth.getSession();
+      return data.session ? null : "invalid_link";
+    },
+    async setPassword(password) {
+      const { error } = await supabase.auth.updateUser({ password });
+      return authError(error, error?.status === 422 ? "weak_password" : "invalid_link");
     },
     async enrollTotp() {
       // Drop abandoned enrolments (a reload mid-enrol) so they do not pile up on the account.
