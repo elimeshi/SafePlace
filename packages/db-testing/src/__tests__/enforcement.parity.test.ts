@@ -14,8 +14,8 @@ import { STAFF, seedStaff } from "../staff-seed";
 const hx = (s: string): string => `00000000-0000-0000-0000-${s.padStart(12, "0")}`;
 const DAY = 24 * 3600 * 1000;
 
-type StateKey = "active" | "suspended" | "expired" | "banned";
-const STATES: StateKey[] = ["active", "suspended", "expired", "banned"];
+type StateKey = "active" | "suspended" | "expired" | "banned" | "inactive";
+const STATES: StateKey[] = ["active", "suspended", "expired", "banned", "inactive"];
 const ACTIONS: WriteAction[] = [
   "post",
   "comment",
@@ -34,6 +34,7 @@ interface Actor {
   draft: string; // draft, no audiences
   comment: string; // on `post`
   conversation: string; // with maleFiltered
+  message: string; // own, in `conversation`
   avatar: string; // an own profile media row, not yet the avatar
 }
 
@@ -46,6 +47,7 @@ const ACTOR: Record<StateKey, Actor> = Object.fromEntries(
       draft: hx(`7c${i}`),
       comment: hx(`7d${i}`),
       conversation: hx(`7e${i}`),
+      message: hx(`79${i}`),
       avatar: hx(`7f${i}`),
     },
   ])
@@ -57,7 +59,10 @@ const ACCOUNT: Record<StateKey, AccountState> = {
   suspended: { status: "active", suspendedUntil: new Date(now + DAY) },
   expired: { status: "active", suspendedUntil: new Date(now - DAY) },
   banned: { status: "banned", suspendedUntil: null },
+  inactive: { status: "inactive", suspendedUntil: null },
 };
+// Any status other than active/banned maps to "inactive"; frozen stands for them.
+const dbStatus = (a: AccountState): string => (a.status === "inactive" ? "frozen" : a.status);
 
 const TARGET_POST = MEDIA.find((m) => m.exposure[0].kind === "public" && m.classification === "general")!.postId;
 
@@ -80,6 +85,11 @@ beforeAll(async () => {
       a.id,
       USER.maleFiltered.id,
     ]);
+    await db.raw.query(`insert into public.messages (id, conversation_id, sender_id, text) values ($1, $2, $3, 'm')`, [
+      a.message,
+      a.conversation,
+      a.id,
+    ]);
     await db.raw.query(
       `insert into public.media_items (id, profile_id, uploader_id, storage_path, classification, classified_at,
                                        sex_level, violence_level, religion_level, addictions_level)
@@ -89,7 +99,7 @@ beforeAll(async () => {
     const acc = ACCOUNT[s];
     await db.raw.query(`update public.profiles set account_status = $2, suspended_until = $3 where id = $1`, [
       a.id,
-      acc.status,
+      dbStatus(acc),
       acc.suspendedUntil,
     ]);
   }
@@ -139,6 +149,7 @@ const WRITES: Write[] = [
     sql: `insert into public.messages (conversation_id, sender_id, text) values ($2, $1, 'm')`,
     params: (a) => [a.id, a.conversation],
   },
+  { action: "message", label: "edit a message", sql: `update public.messages set text = 'e' where id = $1`, params: (a) => [a.message] },
   {
     action: "message",
     label: "open a conversation",
@@ -191,12 +202,12 @@ const WRITES: Write[] = [
     params: (a) => [a.id, FAMILY_SPACE_ID],
   },
   {
-    action: "interaction",
+    action: "post", // creating a group or a Family Space is content creation (security review L5)
     label: "create a group",
     sql: `insert into public.groups (name, color, icon, visibility) values ('N', '#000', 'x', 'public')`,
     params: () => [],
   },
-  { action: "interaction", label: "create a Family Space", sql: `insert into public.family_spaces (name, admin_user_id) values ('F', $1)`, params: (a) => [a.id] },
+  { action: "post", label: "create a Family Space", sql: `insert into public.family_spaces (name, admin_user_id) values ('F', $1)`, params: (a) => [a.id] },
   { action: "interaction", label: "change a filter setting", sql: `update public.filter_settings set show_suggested_posts = false where user_id = $1`, params: (a) => [a.id] },
   { action: "interaction", label: "change a privacy setting", sql: `update public.profiles set show_online_status = false where id = $1`, params: (a) => [a.id] },
   { action: "interaction", label: "delete own post", sql: `delete from public.posts where id = $1`, params: (a) => [a.post] },
@@ -298,4 +309,22 @@ it("the column guards bind client roles only: a SECURITY DEFINER console RPC may
   const { rows } = await db.raw.query<{ bio: string }>(`select bio from public.profiles where id = $1`, [a.id]);
   expect(rows[0]!.bio).toBe("reset by staff");
   await db.raw.exec(`drop function public.test_console_edit(uuid)`);
+});
+
+// A blocked update must raise, not silently match zero rows (the phone maps
+// "account restricted" / "row-level security" / 42501 to the blocked sheet).
+// A banned user's update still matches nothing: they cannot read any row (M2).
+describe("a blocked write raises", () => {
+  const cases: [StateKey, string, string, (a: Actor) => unknown[], RegExp][] = [
+    ["suspended", "publish own draft", `update public.posts set status = 'published' where id = $1`, (a) => [a.draft], /account restricted/],
+    ["suspended", "edit own comment", `update public.comments set text = 'e' where id = $1`, (a) => [a.comment], /account restricted/],
+    ["suspended", "edit own message", `update public.messages set text = 'e' where id = $1`, (a) => [a.message], /account restricted/],
+    ["inactive", "edit own post", `update public.posts set text = 'e' where id = $1`, (a) => [a.post], /account restricted/],
+    ["suspended", "create a post", `insert into public.posts (author_id, text, status) values ($1, 'x', 'draft')`, (a) => [a.id], /row-level security/],
+  ];
+  for (const [s, label, sql, params, err] of cases) {
+    it(`${s}: ${label}`, async () => {
+      await expect(db.asUser(ACTOR[s].id, (q) => q.query(sql, params(ACTOR[s])))).rejects.toThrow(err);
+    });
+  }
 });

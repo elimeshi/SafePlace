@@ -29,9 +29,9 @@ const AVATAR_REMOVED_OWNER = hx("8a1");
 const TARGET_POST = MEDIA.find((m) => m.exposure[0].kind === "public" && m.classification === "general")!.postId;
 
 // Extra viewers: the banned author and the owner of a removed avatar see their own content too.
-const extraViewer = (id: string, key: string): UserFixture =>
-  ({ key, id, gender: "male", filter: resolveDefaultFilterSettings("male"), follows: [], groups: [], familySpaces: [] }) as unknown as UserFixture;
-const VIEWERS: UserFixture[] = [...USERS, extraViewer(BANNED, "banned"), extraViewer(AVATAR_REMOVED_OWNER, "avatarRemovedOwner")];
+const extraViewer = (id: string, key: string, banned = false): UserFixture =>
+  ({ key, id, gender: "male", filter: resolveDefaultFilterSettings("male"), follows: [], groups: [], familySpaces: [], banned }) as unknown as UserFixture;
+const VIEWERS: UserFixture[] = [...USERS, extraViewer(BANNED, "banned", true), extraViewer(AVATAR_REMOVED_OWNER, "avatarRemovedOwner")];
 
 const pub = (authorId: string, flags: { authorBanned?: boolean; removed?: boolean } = {}): PostContext => ({
   authorId,
@@ -208,10 +208,10 @@ describe("removed media in the pipeline", () => {
     ).rejects.toThrow(/media_levels_match_lifecycle/);
   });
 
-  it("dedupe never borrows a verdict from a removed copy", async () => {
+  it("dedupe answers with a removed copy, so the same bytes stay removed (security review M5)", async () => {
     await db.raw.query(`update public.media_items set content_sha256 = 'removed-sha' where id = $1`, [hx("8e0")]);
     const { rows } = await db.asService((q) => q.query(`select * from moderation.find_resolved_by_hash('removed-sha', null, null)`));
-    expect(rows).toHaveLength(0);
+    expect(rows).toEqual([expect.objectContaining({ media_item_id: hx("8e0"), classification: "removed" })]);
   });
 });
 

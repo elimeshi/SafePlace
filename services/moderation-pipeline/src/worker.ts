@@ -58,11 +58,14 @@ export interface CompletedClassification {
   contentDhash: string | null;
 }
 
-/** A prior, fully resolved item with the same bytes (ADR 0019). */
+/**
+ * A prior item with the same bytes (ADR 0019): fully resolved, or removed by a
+ * reviewer. A removed item may carry no levels (removed straight from the queue).
+ */
 export interface ResolvedByHash {
   sourceMediaItemId: string;
   classification: MediaClassification;
-  levels: ContentLevels;
+  levels: ContentLevels | null;
 }
 
 export interface JobStore {
@@ -176,6 +179,7 @@ async function processJob(
     const hashes = await hashMedia(bytes);
 
     // Identical bytes already decided: reuse the verdict, no model call (ADR 0019).
+    // Removed bytes stay removed (fork 19); the database records the propagated decision.
     const prior = await deps.store.findResolvedByHash(hashes, job.mediaItemId);
     if (prior) {
       await deps.store.complete({
@@ -185,7 +189,7 @@ async function processJob(
         modelId: `copy:${prior.sourceMediaItemId}`,
         verdict: "duplicate",
         confidence: 1,
-        womanProbability: prior.levels.sex >= 1 ? 1 : 0,
+        womanProbability: (prior.levels?.sex ?? 0) >= 1 ? 1 : 0,
         levels: prior.levels,
         reviewReason: null,
         aiLevels: null,

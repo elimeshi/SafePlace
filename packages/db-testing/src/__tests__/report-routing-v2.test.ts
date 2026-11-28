@@ -192,9 +192,9 @@ describe("dangerous_content", () => {
     expect(await casesFor(r.id)).toEqual([expect.objectContaining({ lane: "urgent" })]);
   });
 
-  it("on a user: a standard case", async () => {
+  it("on a user: an urgent case (§3.6 wins over the §3.5 row)", async () => {
     const r = await report("user", author.id, "dangerous_content");
-    expect(await casesFor(r.id)).toEqual([expect.objectContaining({ lane: "standard" })]);
+    expect(await casesFor(r.id)).toEqual([expect.objectContaining({ lane: "urgent" })]);
   });
 });
 

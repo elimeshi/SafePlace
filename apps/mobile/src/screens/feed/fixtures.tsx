@@ -93,6 +93,7 @@ const VIEWER: Viewer = {
   blockedUsers: new Set(),
   mutedUsers: new Set(),
   suppressedSuggestions: new Set(),
+  banned: false,
 };
 
 function entry(p: {

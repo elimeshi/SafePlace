@@ -22,6 +22,7 @@ function makeViewer(overrides: Partial<Viewer> = {}): Viewer {
     blockedUsers: new Set(),
     mutedUsers: new Set(),
     suppressedSuggestions: new Set(),
+    banned: false,
     ...overrides,
   };
 }
@@ -76,6 +77,25 @@ describe("accountWriteAllowed (plan §2 fork 16, §4.4)", () => {
       for (const a of ALL_ACTIONS) expect(accountWriteAllowed(s, a, now), a).toBe(true);
     }
   });
+  it("an inactive account (frozen, pending deletion, deleted…) fails closed: no write, not even an appeal", () => {
+    const inactive: AccountState = { status: "inactive", suspendedUntil: null };
+    for (const a of ALL_ACTIONS) expect(accountWriteAllowed(inactive, a, now), a).toBe(false);
+  });
+});
+
+describe("a banned viewer's session reads nothing (security review M2)", () => {
+  const banned = makeViewer({ userId: "author", banned: true });
+  const media = { classification: "general" as const, levels: lv(), exposure: [{ kind: "public" }] as const, isWithinViewersFamilySpace: false };
+  const cases: [string, boolean][] = [
+    ["own post", canViewPost(banned, post())],
+    ["another's comment", canViewComment(banned, { authorId: "x", authorBanned: false, removed: false, post: post({ authorId: "x" }) })],
+    ["own media", canViewMedia(banned, { ...media, uploaderId: "author" })],
+    ["another's media", canViewMedia(banned, { ...media, uploaderId: "x" })],
+    ["own media row", isMediaRowVisible(banned, { ...media, uploaderId: "author" })],
+    ["another's media row", isMediaRowVisible(banned, { ...media, uploaderId: "x" })],
+    ["another's photo", canViewProfilePhoto(banned, { classification: "general", levels: lv(), ownerId: "x", ownerBanned: false })],
+  ];
+  for (const [label, got] of cases) it(label, () => expect(got).toBe(false));
 });
 
 describe("canViewMedia — removed (plan §2 fork 22)", () => {

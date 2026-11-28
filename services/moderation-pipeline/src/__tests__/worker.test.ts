@@ -4,6 +4,7 @@ import type { ContentLevels } from "@safeplace/visibility-policy";
 import { createStubClassifier, verdictsOf, type ClassifierProvider } from "../classifier";
 import { DEFAULT_THRESHOLDS } from "../classification";
 import type { MediaHashes } from "../hashes";
+import { resolvedFromRow } from "../supabase-store";
 import {
   drainOnce,
   type ClaimedJob,
@@ -106,6 +107,27 @@ describe("drainOnce", () => {
       contentSha256: completed[0]?.contentSha256,
     });
     expect(lookups.length).toBe(2);
+  });
+
+  it("re-uploaded removed bytes are copied as removed, levels and all, without a model call (security review M5)", async () => {
+    for (const levels of [null, lv({ sex: 3 })]) {
+      const { store, completed } = makeStore([job({ mediaItemId: "m2" })], {
+        resolved: () => ({ sourceMediaItemId: "m1", classification: "removed", levels }),
+      });
+      const provider = createStubClassifier({ fallback: verdictsOf({}) });
+      const classify = vi.spyOn(provider, "classify");
+      await drainOnce(deps(provider, store), 10);
+      expect(classify).not.toHaveBeenCalled();
+      expect(completed).toEqual([
+        expect.objectContaining({ classification: "removed", levels, provider: "dedupe", modelId: "copy:m1", verdict: "duplicate" }),
+      ]);
+    }
+  });
+
+  it("resolvedFromRow: a removed row is a verdict with or without levels; any other row needs all four", () => {
+    const row = { media_item_id: "m1", sex_level: null, violence_level: null, religion_level: null, addictions_level: null };
+    expect(resolvedFromRow({ ...row, classification: "removed" })).toEqual({ sourceMediaItemId: "m1", classification: "removed", levels: null });
+    expect(resolvedFromRow({ ...row, classification: "general" })).toBeNull();
   });
 
   it("a dedupe lookup that throws fails the job for retry; it never classifies", async () => {

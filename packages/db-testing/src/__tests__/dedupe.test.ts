@@ -6,6 +6,7 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../harness";
 import { insertPublicPost, seedFixtures, USER } from "../seed";
+import { STAFF, seedStaff } from "../staff-seed";
 
 let db: TestDb;
 const author = USER.author;
@@ -118,4 +119,33 @@ it("is closed to clients", async () => {
   await expect(
     db.asAnon((q) => q.query(`select * from moderation.find_resolved_by_hash('abc', null, $1)`, [id(2)]))
   ).rejects.toThrow(/permission denied/i);
+});
+
+it("removed bytes stay removed: the copy records the source's decision; nothing else may write 'removed' (security review M5)", async () => {
+  await seedStaff(db.raw);
+  const [source, copy, stray] = [await upload(9), await upload(10), await upload(11)];
+  await db.raw.query(
+    `update public.media_items set classification = 'removed', classified_at = now(), content_sha256 = 'rm' where id = $1`,
+    [source]
+  );
+  const { rows: decided } = await db.raw.query<{ id: string }>(
+    `insert into moderation.media_decisions (media_item_id, reviewer_id, prohibited_group) values ($1, $2, 'violence') returning id`,
+    [source, STAFF.reviewer]
+  );
+  expect((await lookup("rm", null, copy)).rows).toEqual([expect.objectContaining({ media_item_id: source, classification: "removed" })]);
+
+  const complete = (m: string, provider: string, model: string) =>
+    db.asService((q) =>
+      q.query(`select moderation.complete_classification_job($1,'removed',$2,$3,'duplicate',1,0,null,null,null,'rm',null)`, [m, provider, model])
+    );
+  await complete(copy, "dedupe", `copy:${source}`);
+  const { rows } = await db.raw.query(
+    `select m.classification, d.reviewer_id, d.prohibited_group, d.propagated_from
+       from public.media_items m join moderation.media_decisions d on d.media_item_id = m.id where m.id = $1`,
+    [copy]
+  );
+  expect(rows).toEqual([{ classification: "removed", reviewer_id: STAFF.reviewer, prohibited_group: "violence", propagated_from: decided[0]!.id }]);
+  // No conduct case: that is for the decided task's uploader only (fork 19).
+  expect((await db.raw.query(`select 1 from moderation.conduct_cases`)).rows).toHaveLength(0);
+  await expect(complete(stray, "stub", "m")).rejects.toThrow(/decided source/);
 });
