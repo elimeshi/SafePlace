@@ -1,0 +1,37 @@
+/**
+ * Dev-only fake session (`?fixture=<name>`, loaded only when import.meta.env.DEV)
+ * to render lab states without a backend. Names follow the lab screens.
+ * The names below are the lab's sample staff, not real people.
+ */
+import type { ConsoleMe, ConsoleSessionApi } from "../api/session";
+
+const reviewer: ConsoleMe = { role: "reviewer", active: true, display_name: "רחל אדלר", aal: "aal2", review_entered: false };
+const senior: ConsoleMe = { role: "senior_admin", active: true, display_name: "אלי מ.", aal: "aal2", review_entered: false };
+
+const FIXTURES: Record<string, { session: boolean; me?: ConsoleMe; totp?: boolean }> = {
+  login: { session: false },
+  mfa: { session: true, me: { ...reviewer, aal: "aal1" }, totp: true },
+  mfaEnroll: { session: true, me: { ...reviewer, aal: "aal1" }, totp: false },
+  deactivated: { session: true, me: { ...reviewer, active: false, aal: "aal1" } },
+  reviewer: { session: true, me: reviewer },
+  admin: { session: true, me: senior },
+  adminInReview: { session: true, me: { ...senior, review_entered: true } },
+  sessionError: { session: true },
+};
+
+export function fixtureApi(name: string): ConsoleSessionApi {
+  const f = FIXTURES[name] ?? FIXTURES.reviewer!;
+  return {
+    hasSession: async () => f.session,
+    me: async () => {
+      if (!f.me) throw new Error("fixture: network");
+      return f.me;
+    },
+    hasVerifiedTotp: async () => f.totp ?? true,
+    signIn: async () => "invalid_credentials",
+    enrollTotp: async () => ({ factorId: "fixture", secret: "JBSWY3DPEHPK3PXP", qr: null }),
+    verifyTotp: async () => "invalid_code",
+    signOut: async () => {},
+    subscribe: () => () => {},
+  };
+}
