@@ -57,6 +57,7 @@ export function viewerOf(u: UserFixture): Viewer {
     ),
     mutedUsers: new Set(u.mutes ?? []),
     suppressedSuggestions: new Set(u.suppressed ?? []),
+    banned: u.banned ?? false,
   };
 }
 

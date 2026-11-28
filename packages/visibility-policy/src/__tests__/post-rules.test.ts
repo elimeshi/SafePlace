@@ -29,6 +29,7 @@ function makeViewer(overrides: Partial<Viewer> = {}): Viewer {
     blockedUsers: new Set(),
     mutedUsers: new Set(),
     suppressedSuggestions: new Set(),
+    banned: false,
     ...overrides,
   };
 }

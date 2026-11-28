@@ -106,7 +106,8 @@ export interface CommentContext {
  * derived from `suspendedUntil` against the clock, so it lapses without a sweep.
  */
 export interface AccountState {
-  status: "active" | "banned";
+  /** "inactive": every other DB status (frozen, pending_deletion, deleted, the unused suspended). It fails closed. */
+  status: "active" | "banned" | "inactive";
   suspendedUntil: Date | null;
 }
 
@@ -176,6 +177,11 @@ export interface Viewer {
    * this" feedback). Both stop suggestions while ordering is random.
    */
   suppressedSuggestions: ReadonlySet<string>;
+  /**
+   * The viewer's own account is banned. Their session reads nothing but their
+   * restriction state (security review M2; SQL: visibility.viewer_reads_app).
+   */
+  banned: boolean;
 }
 
 export interface MediaItemContext {
