@@ -24,6 +24,8 @@ import { clock, useNow } from "../review/context";
 import { accountState, AdminShell, dm, dmy, hm, KindPill, LanePill, MediaChipView, monthYear, rowLane, shortId, StatusPill, useAdmin, when } from "./context";
 import { BanConfirm, MinorsDialog, PenaltyDialog, ReasonDialog, RemoveDialog } from "./dialogs";
 
+/** case_message_context's largest window (5, 15 … 105). */
+const MAX_BEFORE = 105;
 type DialogKind = "penalty" | "ban" | "minors" | "expand" | "reveal" | "remove";
 type Penalty = Extract<CaseDecision, { type: "ladder" | "direct" }>;
 const CONTENT_ICON: Record<string, IconName> = { post: "file", comment: "comment", message: "msg" };
@@ -83,6 +85,7 @@ function CasePage({ id }: { id: string }) {
   const [k, setK] = useState<AdminCase | null>(null);
   const [failed, setFailed] = useState(false);
   const [chat, setChat] = useState<MessageContext | null>(null);
+  const [chatFailed, setChatFailed] = useState(false);
   const [before, setBefore] = useState(5);
   const [reporter, setReporter] = useState<string | null>(null);
   const [together, setTogether] = useState(!!preset?.together);
@@ -95,8 +98,21 @@ function CasePage({ id }: { id: string }) {
         : null
   );
   const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useState(false);
+  /** A refusal to show: in the open dialog (it keeps what was typed), else as a toast. */
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
 
+  // Opens with the 5 earlier messages; a failure is shown, and the decision waits for the transcript.
+  const loadChat = useCallback(() => {
+    setChatFailed(false);
+    return api.messageContext(id, 5).then(
+      (m) => {
+        setChat(m);
+        setBefore(5);
+      },
+      () => setChatFailed(true)
+    );
+  }, [api, id]);
   // Opening a case takes it (30-minute lock), unless someone else holds it or it is closed.
   const load = useCallback(async () => {
     setFailed(false);
@@ -112,16 +128,16 @@ function CasePage({ id }: { id: string }) {
         }
       }
       setK(got);
-      if (got.target_kind === "message") api.messageContext(id, 5).then(setChat, () => {});
+      if (got.target_kind === "message") void loadChat();
     } catch {
       setFailed(true);
     }
-  }, [api, id]);
+  }, [api, id, loadChat]);
   useEffect(() => void load(), [load]);
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(false), 4000);
+    const t = setTimeout(() => setToast(null), 4000);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -143,16 +159,32 @@ function CasePage({ id }: { id: string }) {
   const expired = mine && (!k.taken_until || Date.parse(k.taken_until) <= now);
   const live = mine && !expired;
   const canAct = live && !busy;
-  const close = () => setDialog(null);
+  // A message case is decided only after its transcript has loaded (never blind).
+  const canDecide = canAct && (k.target_kind !== "message" || !!chat);
+  const close = () => {
+    setDialog(null);
+    setError(null);
+  };
 
+  /**
+   * Runs an action and maps a refusal to copy. Input errors keep the dialog
+   * open with its text; a case that moved under us (resolved, taken, take
+   * lapsed, siblings or proposal changed) is reloaded.
+   */
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
+    setError(null);
     try {
       await action();
     } catch (e) {
+      const code = e instanceof AdminError ? e.code : "network";
+      if ((code === "invalid" || code === "needs_reason") && dialog) {
+        setError(c.errors[code]);
+        return;
+      }
       setDialog(null);
-      if (e instanceof AdminError && e.code === "needs_take") setK({ ...k, taken_until: null });
-      else setToast(true);
+      setToast(c.errors[code]);
+      if (code === "resolved" || code === "taken_by_other" || code === "needs_take" || code === "stale") void load();
     } finally {
       setBusy(false);
     }
@@ -168,25 +200,32 @@ function CasePage({ id }: { id: string }) {
       finish();
     });
   const onPenalty = (d: Penalty) => {
-    // A ladder ban needs the typed name; minors risk needs the authorities record.
-    if ((d.type === "ladder" && d.penalty === "permanent_ban") || (d.type === "direct" && d.rule_key === "minors_risk")) {
+    // A ladder ban needs the typed name; minors risk needs the authorities record. A ladder
+    // decision without `penalty` is the proposal: the server applies its own and reports drift.
+    const ladderBan = d.type === "ladder" && (d.penalty ?? k.subject?.ladder_proposal) === "permanent_ban";
+    if (ladderBan || (d.type === "direct" && d.rule_key === "minors_risk")) {
       setPending(d);
+      setError(null);
       setDialog(d.type === "ladder" ? "ban" : "minors");
     } else void decide(d);
   };
-  const retake = () => run(async () => setK({ ...k, taken_until: await api.take(k.id) }));
+  const retake = () =>
+    run(async () => {
+      await api.take(k.id);
+      await load();
+    });
   const release = () => void api.release(k.id).catch(() => {}).finally(finish);
   const expand = (reason: string) =>
     run(async () => {
       setChat(await api.messageContext(k.id, before + 10, reason));
       setBefore(before + 10);
-      setDialog(null);
+      close();
     });
   const reveal = (reason: string) =>
     run(async () => {
       const r = await api.revealReporter(k.id, reason);
       setReporter(r.display_name ?? r.reporter_id);
-      setDialog(null);
+      close();
     });
 
   const name = k.subject?.display_name ?? "";
@@ -200,6 +239,7 @@ function CasePage({ id }: { id: string }) {
     dialog === "penalty" && k.subject ? (
       <PenaltyDialog
         busy={busy}
+        error={error}
         initialRule={initialRule}
         target={{
           name,
@@ -218,6 +258,7 @@ function CasePage({ id }: { id: string }) {
         ordinal={(k.subject?.active_strikes ?? 0) + 1}
         initial={preset?.typed}
         busy={busy}
+        error={error}
         onClose={close}
         onConfirm={(typed) => void decide({ ...(pending as Extract<Penalty, { type: "ladder" }>), confirm_name: typed })}
       />
@@ -225,17 +266,19 @@ function CasePage({ id }: { id: string }) {
       <MinorsDialog
         by={me?.display_name ?? ""}
         busy={busy}
+        error={error}
         onClose={close}
         onConfirm={(authority) => void decide({ ...(pending as Extract<Penalty, { type: "direct" }>), authority })}
       />
     ) : dialog === "expand" ? (
-      <ReasonDialog copy={c.expand} icon="msg" initial={preset?.typed} busy={busy} onClose={close} onConfirm={(r) => void expand(r)} />
+      <ReasonDialog copy={c.expand} icon="msg" initial={preset?.typed} busy={busy} error={error} onClose={close} onConfirm={(r) => void expand(r)} />
     ) : dialog === "reveal" ? (
-      <ReasonDialog copy={c.revealDialog} icon="eye" busy={busy} onClose={close} onConfirm={(r) => void reveal(r)} />
+      <ReasonDialog copy={c.revealDialog} icon="eye" busy={busy} error={error} onClose={close} onConfirm={(r) => void reveal(r)} />
     ) : dialog === "remove" ? (
       <RemoveDialog
         initialRule={initialRule}
         busy={busy}
+        error={error}
         onClose={close}
         onConfirm={(rule) => void decide({ type: "remove_content", rule_key: rule })}
       />
@@ -268,20 +311,20 @@ function CasePage({ id }: { id: string }) {
   const subjectCard = k.subject && <SubjectCard k={k} now={now} />;
   const decBar = (
     <div className="c-decbar">
-      <Button small icon="check" disabled={!canAct} onClick={() => void decide({ type: "dismiss" })}>
+      <Button small icon="check" disabled={!canDecide} onClick={() => void decide({ type: "dismiss" })}>
         {c.decide.dismiss}
       </Button>
-      <Button variant="ghost" small icon="flag" disabled={!canAct || k.kind !== "report" || !k.reporter} onClick={() => void decide({ type: "false_report" })}>
+      <Button variant="ghost" small icon="flag" disabled={!canDecide || k.kind !== "report" || !k.reporter} onClick={() => void decide({ type: "false_report" })}>
         {c.decide.falseReport}
       </Button>
-      <Button small icon="trash" disabled={!canAct || !canRemove} onClick={() => setDialog("remove")}>
+      <Button small icon="trash" disabled={!canDecide || !canRemove} onClick={() => setDialog("remove")}>
         {c.decide.remove}
       </Button>
-      <Button small icon="image" disabled={!canAct || !sendable} onClick={() => void decide({ type: "send_media" })}>
+      <Button small icon="image" disabled={!canDecide || !sendable} onClick={() => void decide({ type: "send_media" })}>
         {c.decide.sendMedia}
       </Button>
       <span className="sp" />
-      <Button variant="pri" icon="gavel" disabled={!canAct || !k.subject} onClick={() => setDialog("penalty")}>
+      <Button variant="pri" icon="gavel" disabled={!canDecide || !k.subject} onClick={() => setDialog("penalty")}>
         {c.decide.penalty}
       </Button>
     </div>
@@ -398,7 +441,14 @@ function CasePage({ id }: { id: string }) {
   } else if (k.target_kind === "message") {
     main = (
       <>
-        <Transcript chat={chat} name={name} onMore={() => setDialog("expand")} />
+        <Transcript
+          chat={chat}
+          failed={chatFailed}
+          name={name}
+          canExpand={before < MAX_BEFORE}
+          onRetry={() => void loadChat()}
+          onMore={() => setDialog("expand")}
+        />
         {decBar}
       </>
     );
@@ -541,10 +591,10 @@ function CasePage({ id }: { id: string }) {
   );
 }
 
-const toastEl = (on: boolean) =>
-  on && (
+const toastEl = (text: string | null) =>
+  text && (
     <div className="c-toastc" role="status">
-      {c.case.actionFailed}
+      {text}
     </div>
   );
 
@@ -607,7 +657,21 @@ function SubjectCard({ k, now }: { k: AdminCase; now: number }) {
 }
 
 /** Lab aCaseMessage (fork 25): text only, media as chips, the other party anonymous. */
-function Transcript({ chat, name, onMore }: { chat: MessageContext | null; name: string; onMore: () => void }) {
+function Transcript({
+  chat,
+  failed,
+  name,
+  canExpand,
+  onRetry,
+  onMore,
+}: {
+  chat: MessageContext | null;
+  failed: boolean;
+  name: string;
+  canExpand: boolean;
+  onRetry: () => void;
+  onMore: () => void;
+}) {
   const msgs = chat?.messages ?? [];
   const x = c.transcript;
   return (
@@ -618,7 +682,17 @@ function Transcript({ chat, name, onMore }: { chat: MessageContext | null; name:
         <span className="sp" />
         {chat && <small>{x.shown(msgs.length)}</small>}
       </h3>
-      {chat?.has_more && (
+      {failed && !chat && (
+        <div className="c-banner red" role="alert">
+          <Icon name="wifi" />
+          <span>{x.failed}</span>
+          <span className="sp" />
+          <Button small icon="refresh" onClick={onRetry}>
+            {c.error.retry}
+          </Button>
+        </div>
+      )}
+      {chat?.has_more && canExpand && (
         <div style={{ display: "flex", justifyContent: "center", marginBottom: 8 }}>
           <Button small icon="up" onClick={onMore}>
             {x.more}

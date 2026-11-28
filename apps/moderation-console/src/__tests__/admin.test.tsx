@@ -61,6 +61,18 @@ describe("penalty dialog", () => {
       reason: "first offense in context",
     });
   });
+
+  it("a direct penalty chosen under one rule does not carry over to another", () => {
+    const onApply = vi.fn();
+    render(<PenaltyDialog target={target()} initialRule="severe_harassment" onClose={() => {}} onApply={onApply} />);
+    fireEvent.click(screen.getByRole("radio", { name: c.penalties.permanent_ban }));
+    fireEvent.click(screen.getByRole("radio", { name: c.rules.dangerous_misinformation }));
+    // Nothing chosen for the new rule yet: no apply, and certainly no ban.
+    for (const b of screen.getAllByRole("button", { name: new RegExp(`^${c.penaltyDialog.apply("")}`) })) expect((b as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: c.penalties.warning }));
+    fireEvent.click(button(c.penaltyDialog.apply(c.penalties.warning)));
+    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ type: "direct", rule_key: "dangerous_misinformation", penalty: "warning" }));
+  });
 });
 
 it.each([
@@ -155,4 +167,21 @@ describe("appeal: a permanent ban needs a senior admin", () => {
     else await waitFor(() => expect(button(c.appeal.save).disabled).toBe(false));
     expect(screen.queryByRole("button", { name: c.appeal.saveNote }) !== null).toBe(locked);
   });
+});
+
+it("a message case cannot be decided until its transcript loads", async () => {
+  const messageContext = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("down"))
+    .mockResolvedValue({ has_more: false, messages: [] });
+  const message = adminCase({
+    target_kind: "message",
+    content: { kind: "message", id: "m1", created_at: new Date().toISOString(), removed: false, deleted: false, deleted_by_owner: false, context: null },
+  });
+  renderCase("admin", fakeAdmin({ get: async () => message, messageContext }));
+  await screen.findByText(c.transcript.failed);
+  expect(button(c.decide.dismiss).disabled).toBe(true);
+  fireEvent.click(button(c.error.retry));
+  await waitFor(() => expect(button(c.decide.dismiss).disabled).toBe(false));
+  expect(screen.queryByText(c.transcript.failed)).toBeNull();
 });

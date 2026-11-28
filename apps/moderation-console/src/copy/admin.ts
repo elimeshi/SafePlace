@@ -4,7 +4,7 @@
  * which Eli signs off before ship. Rule names are moderation.rules.name_he (§10 q4).
  */
 import type { PenaltyType } from "@safeplace/visibility-policy";
-import type { Audience, CaseKind, CaseLane, TargetKind } from "../api/admin";
+import type { AdminErrorCode, Audience, CaseKind, CaseLane, TargetKind } from "../api/admin";
 
 const MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
 /** "השנייה", "הרביעית" are in the lab; the rest are not. */
@@ -173,8 +173,6 @@ export const adminCopy = {
     takenBy: (name: string) => `נלקח על ידי ${name}`,
     /** Not in the lab. */
     waiting: (n: number) => `ממתין לסיווג של ${n} פריטי מדיה`,
-    /** Not in the lab: a decision failed on the network. */
-    actionFailed: "הפעולה לא הצליחה. נסה שוב.",
   },
   decide: {
     dismiss: "סגירה ללא פעולה",
@@ -200,6 +198,8 @@ export const adminCopy = {
     deleted: "ההודעה נמחקה",
     /** Not in the lab: the sender deleted it; kept under a legal hold. */
     deletedByOwner: "נמחקה על ידי המשתמש",
+    /** Not in the lab: the transcript failed to load; a message case is not decided blind. */
+    failed: "לא הצלחנו לטעון את השיחה. אי אפשר להכריע בלי לראות אותה.",
   },
   expand: {
     title: "הצגת הודעות קודמות",
@@ -450,6 +450,19 @@ export const adminCopy = {
     /** Not in the lab. */
     empty: "אין רשומות בטווח הזה",
   },
+  /** Not in the lab: why an action was refused (AdminErrorCode). */
+  errors: {
+    forbidden: "אין לך הרשאה לפעולה הזו.",
+    needs_take: "הנעילה שלך על התיק פגה. אפשר לקחת אותו מחדש.",
+    needs_senior: "הפעולה דורשת מנהל בכיר.",
+    needs_reason: "צריך לכתוב נימוק.",
+    invalid: "השרת דחה את הפרטים. בדוק ונסה שוב.",
+    taken_by_other: "מנהל אחר לקח את התיק. הנתונים נטענו מחדש.",
+    resolved: "התיק כבר טופל. הנתונים נטענו מחדש.",
+    not_found: "התיק לא נמצא.",
+    stale: "התיק השתנה בינתיים. הנתונים נטענו מחדש; בדוק ונסה שוב.",
+    network: "הפעולה לא הצליחה. נסה שוב.",
+  } satisfies Record<AdminErrorCode, string>,
   time: {
     today: "היום",
     yesterday: "אתמול",
