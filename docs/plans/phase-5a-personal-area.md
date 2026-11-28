@@ -58,10 +58,15 @@ plumbing (P).
   in code: no people, no figures.
 - **Open visual questions** (lab panel; the default is shown until Eli locks):
   - Q1 profile header layout: centred / side-by-side;
-  - Q2 level picker: segmented 0/1/2 with a description line / three stacked radio cards;
-  - Q3 settings list style: grouped white cards / flat full-width rows;
+  - Q2 level picker: **three radio cards with text** (Eli 2026-11-28: each option's
+    meaning is visible without switching);
+  - Q3 settings / personal-area lists: **flat full-width rows** (Eli 2026-11-28);
   - Q4 grid spacing: 2 px gutters / 6 px gutters with rounded tiles;
-  - Q5 "send message" on another user's profile: greyed "בקרוב" / hidden.
+  - Q5 "send message" on another user's profile: greyed "בקרוב" / hidden;
+  - Q6 post width: **full width** (Eli 2026-11-28: wider media, as on Instagram): no
+    radius, media edge to edge, an 8 px ground separator between posts. Changes the
+    locked Phase 4 soft card; whether it applies to the main feed and single post too is
+    open (§11). Lab screen `feedPreview` shows it on the feed.
 - **After Eli locks it:** reference PNGs to `docs/design/phase-5a-personal/reference/`;
   implementation must match them pixel by pixel (`scripts/pixel-compare`, 390×844).
 - **Copy status:** every user-facing string in the lab is **Eli's product copy, drafted
@@ -351,6 +356,10 @@ All at 390×844, RTL, reduced-motion respected (sheets fade instead of slide). L
 - `profileFiltered`: neutral initial avatar, a post with the filtered placeholder.
 - `profileEmpty`, `profileUnavailable`, `profileLoading` (skeleton), `profileError`.
 - `profileMenu`: `דיווח על המשתמש`, `חסימת <name>`.
+- `reportUser`: report sheet for an account. 07 §3 defines reports only for posts and
+  comments; this reuses the six 07 §3.3 categories, worded for an account (the women
+  category names the profile photo). `reports.target_type = 'user'` exists; Phase 8
+  routes it to a conduct case with the avatar as a chip. Sent toast as 07 §3.4.
 - `about`: full bio, member since.
 
 **Block**
@@ -459,6 +468,10 @@ own `תוכל/י` convention. Group names reuse the accepted `CONTENT_GROUP_LABE
   `אף אחד` (hint `משפיע על הצעות למעקב, ובהמשך גם על החיפוש.`); `רשימת חסומים`;
   `הצגת פעילות`.
 - **Sign out:** `להתנתק מ-Safe·Place במכשיר הזה?` / `התנתקות` / `ביטול`.
+- **Report a user:** title `דיווח על המשתמש`; subtitle `מה הבעיה בחשבון הזה? הדיווח
+  יועבר לבדיקה של צוות Safe·Place, ו<שם> לא יידע מי דיווח.`; categories as 07 §3.3 with
+  the first worded `תוכן הכולל נשים (כולל תמונת הפרופיל)`; `פירוט נוסף (לא חובה)`;
+  `שליחת הדיווח`.
 - **Onboarding step 3:** title `ברירות המחדל שלך` (kept); body `שמרנו עבורך הגדרות סינון
   תוכן מומלצות. תוכל/י לראות ולשנות אותן בכל עת בהגדרות › סינון תוכן.`; link
   `מה הוגדר?`; button `הבנתי, המשך` (kept). Sheet title `הגדרות הסינון שלך`, rows per
@@ -501,8 +514,10 @@ wording):
 
 ## 11. Open questions
 
-None blocking. Raised during the lab review if Eli wants them:
-- Lab panel Q1–Q5 (visual).
+- **Full-width posts: scope** (Q6). Only the 5a screens (profile, saved), or also the
+  Phase 4 main feed and single post? The second changes the shipped `PostCard` and needs
+  the Phase 4 reference PNGs re-exported.
+- Lab panel Q1, Q4, Q5 (visual).
 - The copy drafts in §9.
 
 ## Progress log
@@ -531,3 +546,10 @@ None blocking. Raised during the lab review if Eli wants them:
   - No image of a person anywhere: avatar photos and post media are abstract scenes;
     presets are geometric patterns.
 - Waiting for Eli: lab review and lock (Q1–Q5), copy drafts (§9).
+
+### 2026-11-28 — first lab review (Eli)
+
+- Q2 level picker → radio cards; Q3 lists → flat full width; new Q6 posts → full width
+  (scope open, §11).
+- Eli asked where "report a user" is: it is in the profile "⋯" menu; the sheet it opens
+  was missing, so `reportUser` was added (47 screens with `feedPreview`).

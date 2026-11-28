@@ -478,6 +478,13 @@ svg.i{width:22px;height:22px;flex:0 0 auto;display:block}
 .pregrid .p{display:flex;justify-content:center;padding:4px;border-radius:50%}
 .pregrid .p.sel .avp{box-shadow:0 0 0 3px var(--c-surface),0 0 0 5.5px var(--c-primary)}
 .draft{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.06em;color:#06232a;background:#f5c451;border-radius:4px;padding:1px 5px;margin-inline-start:6px;vertical-align:middle}
+
+/* Q6 full-width posts (Eli 2026-11-28): media edge to edge, no radius, separators */
+.pf-flat .feed{padding:0;gap:0;background:var(--c-surface)}
+.pf-flat .card.soft{border-radius:0;box-shadow:none}
+.pf-flat .card + .card{border-top:8px solid var(--c-bg)}
+.pf-flat .media{height:300px}
+.pf-flat .ph-filter{height:260px}
 </style>
 </head>
 <body>
@@ -614,6 +621,7 @@ const Q5 = [
   { k: 'lvl', t: 'Q2 · Content-level picker', why: 'Four groups × levels 0–2 (ADR 0018). One line explains the chosen level.', opts: [['seg', 'Segmented 0/1/2 + one line'], ['cards', 'Three radio cards with text']] },
   { k: 'list', t: 'Q3 · Settings / personal-area lists', why: 'Phase 4 cards are soft (r24, shadow, no border).', opts: [['cards', 'Grouped white cards'], ['flat', 'Flat full-width rows']] },
   { k: 'grid', t: 'Q4 · Photo grid', why: '05 §2.3: Instagram-style grid; only posts whose media this viewer may see (§2.6.2).', opts: [['tight', '2px gutters'], ['soft', '6px gutters, rounded']] },
+  { k: 'post', t: 'Q6 · Post width (Eli 2026-11-28: wants full width, like Instagram)', why: 'Phase 4 locked soft cards (r24, 14px gutters). Full width = media edge to edge, no radius, separators. Scope (main feed too, or only 5a screens) is open.', opts: [['flat', 'Full width'], ['soft', 'Phase 4 cards']] },
   { k: 'msg', t: 'Q5 · "Send message" on a profile', why: '05 §2.1 "send message (if allowed)". Messages are Phase 7.', opts: [['soon', 'Greyed with בקרוב'], ['hidden', 'Hidden until Phase 7']] },
 ];
 const STATE5 = [
@@ -622,7 +630,8 @@ const STATE5 = [
 ];
 // Phase 4 choices, LOCKED 2026-10-19 — the helpers above read them.
 const P4 = { nav: 'tabs', card: 'soft', like: 'primary', shd: 'solid', fam: 'grad', plus: 'grad', ground: 'flat', compose: 'white', filter: 'soft' };
-const DEF5 = { hdr: 'center', lvl: 'seg', list: 'cards', grid: 'tight', msg: 'soon', warn: 'loosen', gender: 'male' };
+// Picked by Eli 2026-11-28: lvl = cards (each option's meaning visible without switching), list = flat, post = flat (scope open).
+const DEF5 = { post: 'flat', hdr: 'center', lvl: 'cards', list: 'flat', grid: 'tight', msg: 'soon', warn: 'loosen', gender: 'male' };
 const V = Object.fromEntries([...Object.entries(P4), ...Object.entries(DEF5)].map(([k, d]) => [k, params.get(k) || d]));
 
 function seg5(list) {
@@ -806,6 +815,12 @@ S('profileLoading', '<b>Public profile · loading</b> — skeleton (reduced moti
   () => screen(`${statusbar()}${topbar('')}${scrollWrap(`<div class="phead center" style="padding-bottom:16px"><span class="sk" style="width:88px;height:88px;border-radius:50%"></span><span class="sk" style="width:140px;height:18px"></span><span class="sk" style="width:260px;height:13px"></span><span class="sk" style="width:220px;height:13px"></span><span class="sk" style="width:100%;height:40px;border-radius:14px;margin-top:10px"></span></div>${ptabs('posts')}<div class="feed" style="padding-top:12px"><div class="skc"><div style="display:flex;gap:11px"><span class="sk" style="width:42px;height:42px;border-radius:50%"></span><div style="flex:1;display:flex;flex-direction:column;gap:8px"><span class="sk" style="width:120px;height:14px"></span><span class="sk" style="width:70px;height:12px"></span></div></div><span class="sk" style="height:13px"></span><span class="sk" style="height:13px;width:80%"></span><span class="sk" style="height:150px;border-radius:14px"></span></div></div>`)}`));
 S('profileError', '<b>Public profile · error</b> — load failed (network).',
   () => screen(`${statusbar()}${topbar('')}${scrollWrap(`<div class="empty" style="padding-top:140px"><span class="ic">${ic('wifi')}</span><h3>לא הצלחנו לטעון את הפרופיל</h3><p>כדאי לבדוק את החיבור ולנסות שוב.</p><button class="cta">נסה שוב</button></div>`, 'white')}`));
+const USER_REPORT_CATS = ['תוכן הכולל נשים (כולל תמונת הפרופיל)', 'הטרדה / איומים', 'תוכן מסוכן', 'ספאם / פרסומי', 'מידע שגוי', 'אחר'];
+S('reportUser', '<b>Report a user</b> — from the profile menu. 07 §3 defines reports for posts and comments only; this reuses its six categories, worded for an account (draft). Lands as a Phase 8 conduct case (target user; the avatar is a chip). Sent toast = 07 §3.4.',
+  () => screen(`${statusbar()}${profTop(PEOPLE.david.name)}${scrollWrap(`${profileHead(PEOPLE.david, { avatar: 'photo' })}`)}<div class="scrim"></div><div class="sheet"><div class="grab"></div><h4>דיווח על המשתמש</h4><div class="sub">מה הבעיה בחשבון הזה? הדיווח יועבר לבדיקה של צוות Safe·Place, ו${PEOPLE.david.name} לא יידע מי דיווח.</div>
+    ${USER_REPORT_CATS.map((c, i) => `<div class="srow ${i === 1 ? 'sel' : ''}"><span class="radio ${i === 1 ? 'on' : ''}"></span><span class="tx">${c}</span></div>`).join('')}<div class="tarea">פירוט נוסף (לא חובה)</div><button class="cta">שליחת הדיווח</button></div>`));
+S('feedPreview', '<b>Main feed preview</b> (Phase 4, not a 5a screen) — Q6 applied to the shipped feed, to decide the post-width scope.',
+  () => screen(`${statusbar()}<div class="appbar"><span class="wordmark">Safe<span class="mid">·</span>Place</span></div>${scrollWrap(`<div class="feed">${card(POSTS[0])}${card(POSTS[1])}</div>`)}${bnavP('home')}`));
 S('profileMenu', '<b>Profile menu</b> (07 §7.3) — report the user, block.',
   () => screen(`${statusbar()}${profTop(PEOPLE.david.name)}${scrollWrap(`${profileHead(PEOPLE.david, { avatar: 'photo' })}${ptabs('posts')}`)}<div class="scrim"></div><div class="sheet"><div class="grab"></div><h4>${PEOPLE.david.name}</h4>
     <div class="srow">${ic('flag')}<span class="tx">דיווח על המשתמש</span></div>${blockRow(PEOPLE.david.name)}</div>`));
@@ -900,19 +915,19 @@ S('onbDefaultsSheet', '<b>Onboarding · "what was set?"</b> — read-only levels
     <div class="scrim"></div><div class="sheet"><div class="grab"></div><h4>הגדרות הסינון שלך</h4>${GROUPS5.map(g => `<div class="lvrow"><b>${g.name}</b><span>${LEVEL_NAMES[lv[g.k]]}</span></div>`).join('')}<div class="sub" style="padding-top:12px">${GROUPS5[0].d[lv.sex]} אפשר לשנות בכל עת בהגדרות.</div><button class="cta">סגירה</button></div>`, 'onb'); });
 
 const ORDER = ['me', 'following', 'followers', 'peopleEmpty', 'saved', 'savedEmpty', 'savedMenu',
-  'profile', 'profileGrid', 'profileOwn', 'profileFiltered', 'profileEmpty', 'profileUnavailable', 'profileLoading', 'profileError', 'profileMenu', 'about',
+  'profile', 'profileGrid', 'profileOwn', 'profileFiltered', 'profileEmpty', 'profileUnavailable', 'profileLoading', 'profileError', 'profileMenu', 'reportUser', 'about',
   'blockConfirm', 'blockedToast', 'postMenuBlock', 'commentMenuBlock',
   'editProfile', 'avatarSheet', 'avatarGallery', 'avatarProcessing', 'avatarReview', 'avatarNotice', 'editSuspended', 'editError',
   'settings', 'settingsAccount', 'settingsPrivacy', 'feedPrefs', 'blockedList', 'blockedEmpty', 'unblockConfirm', 'signOut',
   'filter', 'filterWarn', 'filterType', 'filterTypeReady', 'filterDone', 'whyConfirm',
-  'onbDefaults', 'onbDefaultsSheet'];
+  'onbDefaults', 'onbDefaultsSheet', 'feedPreview'];
 
 function renderAll() {
   const likeColor = { primary: '#2E3A8C', accent: '#1AA6B8', rose: '#D24D6B' }[V.like];
   const only = params.get('screen');
   const list = only ? [only] : ORDER;
   document.getElementById('stage').innerHTML = list.map(k => SCREENS[k]
-    ? `<div class="cell"><div class="phone" style="--like:${likeColor}">${SCREENS[k].html()}</div><div class="cap">${SCREENS[k].cap}</div></div>`
+    ? `<div class="cell"><div class="phone ${V.post === 'flat' ? 'pf-flat' : ''}" style="--like:${likeColor}">${SCREENS[k].html()}</div><div class="cap">${SCREENS[k].cap}</div></div>`
     : `<div class="cell"><div class="cap">Unknown screen: ${k}</div></div>`).join('');
   if (!params.has('bare')) renderPanel();
 }
