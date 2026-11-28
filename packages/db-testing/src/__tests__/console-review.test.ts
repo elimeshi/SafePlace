@@ -32,11 +32,11 @@ afterAll(async () => {
 
 let seq = 0;
 /** A pending_review media on a fresh public post, mirrored to storage, with an open AI task. */
-async function newTask(opts: { sha?: string; uploader?: string; reason?: string } = {}) {
+async function newTask(opts: { sha?: string; uploader?: string; reason?: string; post?: string } = {}) {
   seq += 1;
   const n = String(seq).padStart(2, "0");
-  const [post, media, uploader] = [hx(`7e${n}`), hx(`7f${n}`), opts.uploader ?? author.id];
-  await insertPublicPost(db.raw, post, uploader, `text ${n}`);
+  const [post, media, uploader] = [opts.post ?? hx(`7e${n}`), hx(`7f${n}`), opts.uploader ?? author.id];
+  if (!opts.post) await insertPublicPost(db.raw, post, uploader, `text ${n}`);
   await db.raw.query(
     `insert into public.media_items (id, post_id, uploader_id, storage_path, classification, content_sha256)
      values ($1, $2, $3, $4, 'pending_review', $5)`,
@@ -48,7 +48,7 @@ async function newTask(opts: { sha?: string; uploader?: string; reason?: string 
      values ($1, $2, $3, $4, $5) returning id`,
     [opts.reason ?? "ai_medium_confidence", media, post, uploader, JSON.stringify(AI)]
   );
-  return { task: rows[0]!.id, media, path: `media/${media}` };
+  return { task: rows[0]!.id, media, post, path: `media/${media}` };
 }
 
 const run = <T = Record<string, unknown>>(who: string, sql: string, params: unknown[] = [], sessionId?: string) =>
@@ -189,6 +189,29 @@ describe("decide", () => {
   });
 });
 
+describe("tasks grouped by parent content", () => {
+  it("lists a 3-image post as one row, claims the siblings the caller may take, and reports their states", async () => {
+    const first = await newTask();
+    const [second, third] = [await newTask({ post: first.post }), await newTask({ post: first.post })];
+    const ids = [first.task, second.task, third.task];
+    expect(await run(STAFF.reviewer, `select id, media_count, media_open from console.review_list() where id = any($1)`, [ids]))
+      .toEqual([{ id: first.task, media_count: 3, media_open: 3 }]);
+
+    await db.raw.query(`update moderation.review_queue set claimed_by = $1, claimed_until = now() + interval '5 minutes' where id = $2`, [STAFF.reviewer2, third.task]);
+    await run(STAFF.reviewer, `select console.review_claim($1)`, [first.task]);
+    await run(STAFF.reviewer, `select console.review_decide($1, $2)`, [first.task, LEVELS(0)]);
+    expect(await one(STAFF.reviewer, `select console.review_get($1)->'siblings'`, [second.task])).toEqual([
+      { taskId: null, mediaId: first.media, position: 1, state: "decided" },
+      { taskId: second.task, mediaId: second.media, position: 2, state: "mine" },
+      { taskId: null, mediaId: third.media, position: 3, state: "unavailable" },
+    ]);
+    await run(STAFF.reviewer, `select console.review_release($1)`, [second.task]);
+    const { rows } = await db.raw.query<{ claimed_by: string | null }>(
+      `select claimed_by from moderation.review_queue where id = any($1) order by created_at`, [[second.task, third.task]]);
+    expect(rows.map((r) => r.claimed_by)).toEqual([null, STAFF.reviewer2]);
+  });
+});
+
 it("every call writes one audit row", async () => {
   const t = await newTask();
   const steps: [string, string, unknown[]][] = [
@@ -213,12 +236,23 @@ it("every call writes one audit row", async () => {
 });
 
 describe("review_get parity with reviewerTaskView", () => {
-  const firstOf = (kind: string) => MEDIA.find((m) => m.exposure[0]!.kind === kind && m.classification === "pending_review")!;
+  const MSG_MEDIA = { mediaId: hx("7d01"), postId: null, uploaderId: author.id };
+  beforeAll(async () => {
+    await db.raw.query(`insert into public.conversations (id, participant_a, participant_b) values ($1, $2, $3)`, [hx("7d02"), author.id, other.id]);
+    await db.raw.query(`insert into public.messages (id, conversation_id, sender_id, text) values ($1, $2, $3, 'post')`, [hx("7d03"), hx("7d02"), author.id]);
+    await db.raw.query(
+      `insert into public.media_items (id, message_id, uploader_id, storage_path, classification) values ($1, $2, $3, 'media/m', 'pending_review')`,
+      [MSG_MEDIA.mediaId, hx("7d03"), author.id]
+    );
+  });
+  const firstOf = (kind: string) =>
+    kind === "message" ? MSG_MEDIA : MEDIA.find((m) => m.exposure[0]!.kind === kind && m.classification === "pending_review")!;
   const cases: [string, ContextKind, string | null, boolean][] = [
     ["public", "public", null, false],
     ["followers_only", "followers", null, false],
     ["group", "group", "G", true],
     ["family_space", "family", null, false],
+    ["message", "message", null, false], // text withheld: the record carries it, the view and SQL do not
   ];
   for (const mode of ["blind", "shown"] as AiAnswerMode[]) {
     it.each(cases)(`%s post, mode ${mode}`, async (exposure, contextKind, groupName, reported) => {

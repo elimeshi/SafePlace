@@ -23,6 +23,13 @@
 -- and cannot see the requested expiry, so the policy bounds signing to the
 -- claim window, not to 60 s.)
 --
+-- Tasks are per media item, but the reviewer works per parent content (lab
+-- rTaskMulti: "image 2 of 3", one decision per image). The list shows one row
+-- per post / comment / message (a profile photo is its own group), and a
+-- claim takes every sibling task the caller may take, with one expiry.
+-- Position in a group is upload order (created_at, id): media rows carry no
+-- position of their own.
+--
 -- Two pairs of eyes (fork 7): a classification appeal is refused, at claim and
 -- at decide, to anyone who already decided that media item
 -- (moderation.media_decisions). Mirror of canDecideReviewTask.
@@ -34,6 +41,9 @@
 -- reviewer. A prohibited verdict removes every copy and opens a
 -- `prohibited_media` conduct case for this task's uploader only, and only when
 -- the item was not already removed (an upheld appeal opens no second case).
+--
+-- A private message's text is withheld from reviewers until Eli rules (fork 10
+-- covered post and comment text only); mirror of reviewerTaskView.
 --
 -- console.me() is the console's session probe. It deliberately skips
 -- staff.require: the login flow calls it at aal1 to route to the MFA step and
@@ -69,12 +79,24 @@ begin
 end;
 $$;
 
+-- Every media item of the same parent content, in upload order. A profile
+-- photo is its own parent.
+create function moderation.media_siblings(p_media_item_id uuid)
+  returns table (media_item_id uuid, pos integer)
+  language sql stable set search_path = '' as $$
+  select s.id, (row_number() over (order by s.created_at, s.id))::int
+    from public.media_items m
+    join public.media_items s
+      on s.post_id = m.post_id or s.comment_id = m.comment_id or s.message_id = m.message_id or s.id = m.id
+   where m.id = p_media_item_id;
+$$;
+
 -- Where the media was posted, and the text around it (plan §2 fork 10).
 -- A post's label is its source: a group or a Family Space, else the first
 -- audience the author picked (post_audiences.position), as the app labels it.
 -- Only a group carries a name; a Family Space or message never does.
 create function moderation.review_context(p_media_item_id uuid)
-  returns table (context_kind text, body text, group_name text)
+  returns table (context_kind text, body text, group_name text, parent_id uuid, media_count integer)
   language sql stable set search_path = '' as $$
   select case
            when m.message_id is not null then 'message'
@@ -87,20 +109,21 @@ create function moderation.review_context(p_media_item_id uuid)
            when a.kind = 'followers_only' then 'followers'
            else 'public'
          end,
+         -- No message text (see header); a profile photo has none.
          nullif(case
-                  when m.message_id is not null then case when msg.deleted_for_everyone then null else msg.text end
                   when m.comment_id is not null then c.text
-                  else p.text
+                  when m.post_id is not null then p.text
                 end, ''),
          case
            when m.post_id is null then null
            when p.source_kind = 'group' then sg.name
            when p.source_kind = 'profile' and a.kind = 'group' then ag.name
-         end
+         end,
+         coalesce(m.post_id, m.comment_id, m.message_id, m.id),
+         (select count(*)::int from moderation.media_siblings(m.id))
     from public.media_items m
     left join public.posts p on p.id = m.post_id
     left join public.comments c on c.id = m.comment_id
-    left join public.messages msg on msg.id = m.message_id
     left join lateral (
       select pa.kind, pa.group_id from public.post_audiences pa
        where pa.post_id = p.id order by pa.position limit 1
@@ -152,6 +175,7 @@ $$;
 revoke all on function
   staff.review_entered(),
   staff.require_review_entry(),
+  moderation.media_siblings(uuid),
   moderation.review_context(uuid),
   moderation.review_is_prior_decider(moderation.review_queue),
   moderation.review_claimed_task(uuid),
@@ -190,12 +214,14 @@ end;
 $$;
 
 -- --- list (no text, no media) ----------------------------------------------------------
--- Hidden from the caller: tasks they skipped, and appeals of their own
--- decision (they could not claim either). Urgent first, then by deadline.
+-- One row per parent content, represented by its lowest-position open task;
+-- media_open counts the group's open tasks. Per caller, tasks they skipped and
+-- appeals of their own decision are left out before grouping (they could not
+-- claim either). Urgent first, then by deadline.
 create function console.review_list(p_lane moderation.lane default null, p_include_stuck boolean default true)
   returns table (
     id uuid, lane moderation.lane, reason moderation.review_reason, created_at timestamptz,
-    sla_due_at timestamptz, context_kind text, media_count integer, report_category text,
+    sla_due_at timestamptz, context_kind text, media_count integer, media_open integer, report_category text,
     is_appeal boolean, stuck boolean, skip_count integer,
     claimed boolean, claimed_by_me boolean, claimed_until timestamptz
   )
@@ -208,26 +234,34 @@ begin
   perform staff.require_review_entry();
 
   return query
-  select q.id, q.lane, q.reason, q.created_at, q.sla_due_at, ctx.context_kind,
-         case when m.profile_id is not null then 1
-              else (select count(*)::int from public.media_items s
-                     where s.post_id = m.post_id or s.comment_id = m.comment_id or s.message_id = m.message_id)
-         end,
-         q.report_category,
-         q.reason = 'ai_classification_appeal',
-         q.stuck, q.skip_count,
-         coalesce(q.claimed_until > now(), false),
-         coalesce(q.claimed_by = auth.uid() and q.claimed_until > now(), false),
-         case when q.claimed_by = auth.uid() and q.claimed_until > now() then q.claimed_until end
-    from moderation.review_queue q
-    join public.media_items m on m.id = q.media_item_id
-    cross join lateral moderation.review_context(q.media_item_id) ctx
-   where q.status <> 'resolved'
-     and (p_lane is null or q.lane = p_lane)
-     and (p_include_stuck or not q.stuck)
-     and not exists (select 1 from moderation.review_skips s where s.task_id = q.id and s.reviewer_id = auth.uid())
-     and not moderation.review_is_prior_decider(q)
-   order by q.lane = 'urgent' desc, q.sla_due_at, q.id;
+  with v as (
+    select q.id as t_id, q.lane as t_lane, q.reason as t_reason, q.created_at as t_created,
+           q.sla_due_at as t_sla, q.report_category as t_category, q.stuck as t_stuck,
+           q.skip_count as t_skips, q.claimed_by as t_by, q.claimed_until as t_until,
+           ctx.context_kind as t_context, ctx.media_count as t_media, ctx.parent_id as t_parent,
+           (select s.pos from moderation.media_siblings(q.media_item_id) s
+             where s.media_item_id = q.media_item_id) as t_pos
+      from moderation.review_queue q
+     cross join lateral moderation.review_context(q.media_item_id) ctx
+     where q.status <> 'resolved'
+       and (p_lane is null or q.lane = p_lane)
+       and (p_include_stuck or not q.stuck)
+       and not exists (select 1 from moderation.review_skips s where s.task_id = q.id and s.reviewer_id = auth.uid())
+       and not moderation.review_is_prior_decider(q)
+  ), g as (
+    select v.*,
+           row_number() over (partition by v.t_parent order by v.t_pos, v.t_sla, v.t_id) as rn,
+           (count(*) over (partition by v.t_parent))::int as t_open
+      from v
+  )
+  select g.t_id, g.t_lane, g.t_reason, g.t_created, g.t_sla, g.t_context, g.t_media, g.t_open,
+         g.t_category, g.t_reason = 'ai_classification_appeal', g.t_stuck, g.t_skips,
+         coalesce(g.t_until > now(), false),
+         coalesce(g.t_by = auth.uid() and g.t_until > now(), false),
+         case when g.t_by = auth.uid() and g.t_until > now() then g.t_until end
+    from g
+   where g.rn = 1
+   order by g.t_lane = 'urgent' desc, g.t_sla, g.t_id;
 
   get diagnostics v_count = row_count;
   perform moderation.audit(auth.uid(), staff.current_role()::text, 'review.list', null, null,
@@ -241,6 +275,7 @@ create function console.review_claim(p_task_id uuid)
 declare
   q moderation.review_queue;
   v_until timestamptz;
+  v_siblings integer;
 begin
   perform staff.require('reviewer');
   perform staff.require_review_entry();
@@ -266,25 +301,42 @@ begin
   update moderation.review_queue
      set claimed_by = auth.uid(), claimed_until = v_until, status = 'in_review'
    where id = q.id;
+  -- The other open tasks of the same parent that the caller may take.
+  update moderation.review_queue t
+     set claimed_by = auth.uid(), claimed_until = v_until, status = 'in_review'
+   where t.id <> q.id
+     and t.status <> 'resolved'
+     and t.media_item_id in (select s.media_item_id from moderation.media_siblings(q.media_item_id) s)
+     and (t.claimed_until is null or t.claimed_until <= now() or t.claimed_by = auth.uid())
+     and not exists (select 1 from moderation.review_skips k where k.task_id = t.id and k.reviewer_id = auth.uid())
+     and not moderation.review_is_prior_decider(t);
+  get diagnostics v_siblings = row_count;
   perform moderation.audit(auth.uid(), staff.current_role()::text, 'review.claim', 'review_task', q.id::text,
-                           jsonb_build_object('claimed_until', v_until), null);
+                           jsonb_build_object('claimed_until', v_until, 'siblings', v_siblings), null);
   return v_until;
 end;
 $$;
 
--- The holder may release, expired or not.
+-- The holder may release, expired or not; the caller's sibling claims go too.
 create function console.review_release(p_task_id uuid)
   returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_media uuid;
 begin
   perform staff.require('reviewer');
   perform staff.require_review_entry();
 
   update moderation.review_queue
      set claimed_by = null, claimed_until = null, status = 'pending'
-   where id = p_task_id and status <> 'resolved' and claimed_by = auth.uid();
+   where id = p_task_id and status <> 'resolved' and claimed_by = auth.uid()
+  returning media_item_id into v_media;
   if not found then
     raise exception 'no claim on this task' using errcode = '42501';
   end if;
+  update moderation.review_queue t
+     set claimed_by = null, claimed_until = null, status = 'pending'
+   where t.status <> 'resolved' and t.claimed_by = auth.uid()
+     and t.media_item_id in (select s.media_item_id from moderation.media_siblings(v_media) s);
   perform moderation.audit(auth.uid(), staff.current_role()::text, 'review.release', 'review_task', p_task_id::text, null, null);
 end;
 $$;
@@ -293,6 +345,9 @@ $$;
 -- The ReviewerTaskView keys, camelCase as in visibility-policy, built field by
 -- field so no identity column can leak; plus lane, SLA, claim and the media
 -- ids (never a path). aiLevels only in mode `shown`.
+-- siblings: every media item of the parent in position order, with state
+-- `mine` (the caller holds an open task on it; taskId set), `unavailable` (an
+-- open task the caller does not hold) or `decided` (nothing open on it).
 create function console.review_get(p_task_id uuid)
   returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -310,7 +365,7 @@ begin
     'id', q.id,
     'reason', q.reason,
     'contextKind', ctx.context_kind,
-    'text', ctx.body,
+    'text', case when ctx.context_kind = 'message' then null else ctx.body end,
     'groupName', case when ctx.context_kind in ('family', 'message') then null else ctx.group_name end,
     'uploaderLabel', 'A',
     'reporterLabel', case when q.reporter_id is null then null else 'B' end,
@@ -323,7 +378,22 @@ begin
     'isAppeal', q.reason = 'ai_classification_appeal',
     'stuck', q.stuck,
     'media', (select coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'contentType', m.content_type)), '[]'::jsonb)
-                from public.media_items m where m.id = q.media_item_id)
+                from public.media_items m where m.id = q.media_item_id),
+    'siblings', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+               'taskId', mine.id, 'mediaId', s.media_item_id, 'position', s.pos,
+               'state', case when mine.id is not null then 'mine'
+                             when exists (select 1 from moderation.review_queue t
+                                           where t.media_item_id = s.media_item_id and t.status <> 'resolved')
+                             then 'unavailable' else 'decided' end
+             ) order by s.pos), '[]'::jsonb)
+        from moderation.media_siblings(q.media_item_id) s
+        left join lateral (
+          select t.id from moderation.review_queue t
+           where t.media_item_id = s.media_item_id and t.status <> 'resolved'
+             and t.claimed_by = auth.uid() and t.claimed_until > now()
+           order by t.sla_due_at, t.id limit 1
+        ) mine on true)
   );
   if v_mode = 'shown' then
     v_view := v_view || jsonb_build_object('aiLevels', q.ai_levels);

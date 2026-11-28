@@ -113,6 +113,10 @@ describe("reviewerTaskView", () => {
     expect(reviewerTaskView(task({ contextKind: "family", groupName: "Cohen family" }), "blind").groupName).toBeNull();
     expect(reviewerTaskView(task({ contextKind: "message", groupName: "thread" }), "blind").groupName).toBeNull();
   });
+  it("withholds a private message's text", () => {
+    expect(reviewerTaskView(task({ contextKind: "message", text: "hi" }), "blind").text).toBeNull();
+    expect(reviewerTaskView(task({ contextKind: "comment", text: "hi" }), "blind").text).toBe("hi");
+  });
   it("includes aiLevels only in shown mode", () => {
     expect("aiLevels" in reviewerTaskView(task(), "blind")).toBe(false);
     expect("aiLevels" in reviewerTaskView(task(), "blind_then_feedback")).toBe(false);

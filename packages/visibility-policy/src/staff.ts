@@ -119,14 +119,16 @@ export function canDecideReviewTask(actor: StaffActor, task: ReviewTaskRecord, n
 /**
  * What a reviewer is shown about a task: text yes, identity no (plan §2 fork 10).
  * Built field by field so a new identity column on the record can never leak.
- * A Family Space or message thread name would identify a family, so it is dropped.
+ * A Family Space or message thread name would identify a family, so it is dropped;
+ * a private message's text is withheld too.
  */
 export function reviewerTaskView(task: ReviewTaskRecord, mode: AiAnswerMode): ReviewerTaskView {
   const view: ReviewerTaskView = {
     id: task.id,
     reason: task.reason,
     contextKind: task.contextKind,
-    text: task.text,
+    // Withheld for messages until Eli rules: fork 10 covered post and comment text only.
+    text: task.contextKind === "message" ? null : task.text,
     groupName: task.contextKind === "family" || task.contextKind === "message" ? null : task.groupName,
     uploaderLabel: "A",
     reporterLabel: task.reporterId === null ? null : "B",
