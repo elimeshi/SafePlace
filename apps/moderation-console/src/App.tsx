@@ -4,6 +4,7 @@ import { AUTH_PATH, areaAccess, homePath, type Area } from "./auth/state";
 import type { NavKey } from "./components/Shell";
 import { shellCopy } from "./copy/shell";
 import { reviewCopy } from "./copy/review";
+import { AuthRoute } from "./pages/Auth";
 import { NoAccess, Placeholder } from "./pages/Placeholder";
 
 /** Every area route needs an active staff session at aal2 (plan §5.1, fork 5). */
@@ -51,7 +52,7 @@ const ADMIN_PAGES: ReadonlyArray<readonly [string, NavKey | undefined, string]> 
 export function AppRoutes() {
   return (
     <Routes>
-      <Route path="/login/*" element={null} />
+      <Route path="/login/*" element={<AuthRoute />} />
       <Route element={<RequireStaff />}>
         <Route index element={<Home />} />
         <Route path="review" element={<AreaGuard area="review" />}>
