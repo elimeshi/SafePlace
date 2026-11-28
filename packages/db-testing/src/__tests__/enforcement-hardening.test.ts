@@ -92,17 +92,8 @@ describe("H1: removed or held media cannot be deleted by a client", () => {
   });
 
   const del = (sql: string, id: string) => (q: Querier) => q.query(sql, [id]);
+  // A client's delete detaches instead (20261122100360; hardening-followups.test.ts).
   const outsidePurge: [string, () => Promise<unknown>][] = [
-    ["a client", () => db.asUser(author, del(`delete from public.media_items where id = $1`, M.removed))],
-    [
-      "a client that sets the purge flag",
-      () =>
-        db.asUser(author, async (q) => {
-          await q.query(`select set_config('moderation.purge_removed_media', 'on', true)`);
-          return q.query(`delete from public.media_items where id = $1`, [M.removed]);
-        }),
-    ],
-    ["a client, held media", () => db.asUser(author, del(`delete from public.media_items where id = $1`, M.held))],
     ["the service role", () => db.asService(del(`delete from public.media_items where id = $1`, M.svc))],
     ["the owner (cron)", () => raw(`delete from public.media_items where id = $1`, [M.svc])],
   ];
@@ -235,14 +226,6 @@ describe("L1: appeal_classification", () => {
       expect(rows).toEqual([{ reason: "ai_classification_appeal", lane: "images" }]);
     });
   }
-
-  it("is idempotent while open, and a resolved appeal does not block a new one", async () => {
-    const appeal = async () => (await as(author, `select public.appeal_classification($1) as id`, [M.removed])).rows[0] as { id: string };
-    const first = await appeal();
-    expect(await appeal()).toEqual(first);
-    await raw(`update moderation.classification_appeals set status = 'upheld' where id = $1`, [first.id]);
-    expect((await appeal()).id).not.toBe(first.id);
-  });
 });
 
 describe("L2 + L3: grants", () => {

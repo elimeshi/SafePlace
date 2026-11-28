@@ -36,7 +36,7 @@ function post(overrides: Partial<PostContext> = {}): PostContext {
     exposure: [{ kind: "public" }],
     sourceKind: "profile",
     authorBanned: false,
-    removed: false,
+    removed: false, deletedByOwner: false,
     ...overrides,
   };
 }
@@ -85,10 +85,10 @@ describe("accountWriteAllowed (plan §2 fork 16, §4.4)", () => {
 
 describe("a banned viewer's session reads nothing (security review M2)", () => {
   const banned = makeViewer({ userId: "author", banned: true });
-  const media = { classification: "general" as const, levels: lv(), exposure: [{ kind: "public" }] as const, isWithinViewersFamilySpace: false };
+  const media = { classification: "general" as const, levels: lv(), exposure: [{ kind: "public" }] as const, isWithinViewersFamilySpace: false, parentGone: false };
   const cases: [string, boolean][] = [
     ["own post", canViewPost(banned, post())],
-    ["another's comment", canViewComment(banned, { authorId: "x", authorBanned: false, removed: false, post: post({ authorId: "x" }) })],
+    ["another's comment", canViewComment(banned, { authorId: "x", authorBanned: false, removed: false, deletedByOwner: false, post: post({ authorId: "x" }) })],
     ["own media", canViewMedia(banned, { ...media, uploaderId: "author" })],
     ["another's media", canViewMedia(banned, { ...media, uploaderId: "x" })],
     ["own media row", isMediaRowVisible(banned, { ...media, uploaderId: "author" })],
@@ -98,12 +98,26 @@ describe("a banned viewer's session reads nothing (security review M2)", () => {
   for (const [label, got] of cases) it(label, () => expect(got).toBe(false));
 });
 
+describe("content its author deleted under a legal hold, and media whose parent is gone (6b review)", () => {
+  const media = { classification: "general" as const, levels: lv(), exposure: [{ kind: "public" }] as const, isWithinViewersFamilySpace: false, uploaderId: "author", parentGone: true };
+  const comment = { authorId: "author", authorBanned: false, removed: false, deletedByOwner: true, post: post() };
+  const cases: [string, boolean][] = [
+    ["post, to its author", canViewPost(makeViewer({ userId: "author" }), post({ deletedByOwner: true }))],
+    ["post, to others", canViewPost(makeViewer(), post({ deletedByOwner: true }))],
+    ["comment, to its author", canViewComment(makeViewer({ userId: "author" }), comment)],
+    ["media of a gone parent, to its uploader", canViewMedia(makeViewer({ userId: "author" }), media)],
+    ["its row, to its uploader", isMediaRowVisible(makeViewer({ userId: "author" }), media)],
+    ["its row, to others", isMediaRowVisible(makeViewer(), media)],
+  ];
+  for (const [label, got] of cases) it(label, () => expect(got).toBe(false));
+});
+
 describe("canViewMedia — removed (plan §2 fork 22)", () => {
   const removed = {
     classification: "removed" as const,
     levels: lv(),
     exposure: [{ kind: "public" }] as const,
-    isWithinViewersFamilySpace: false,
+    isWithinViewersFamilySpace: false, parentGone: false,
     uploaderId: "uploader",
   };
   it("hides removed media from another viewer, even with every level allowed", () => {
@@ -126,6 +140,7 @@ describe("isMediaRowVisible — whether the viewer may know the media exists", (
     classification,
     exposure: [{ kind: "public" }] as const,
     uploaderId: "uploader",
+    parentGone: false,
   });
   it("the uploader always sees the row, removed and pending_review included (placeholder)", () => {
     for (const c of ["general", "unclassified", "pending_review", "removed"] as const) {
@@ -164,7 +179,7 @@ describe("canViewPost / canViewComment — banned author, removed content", () =
     expect(canViewPost(makeViewer(), post())).toBe(true);
   });
 
-  const comment = { authorId: "commenter", authorBanned: false, removed: false, post: post() };
+  const comment = { authorId: "commenter", authorBanned: false, removed: false, deletedByOwner: false, post: post() };
   it("hides a banned commenter's comment from everyone, the commenter included", () => {
     const c = { ...comment, authorBanned: true };
     expect(canViewComment(makeViewer(), c)).toBe(false);
