@@ -37,13 +37,19 @@ export function isEnforcementError(e: unknown): boolean {
 }
 
 /**
- * Where a failed write goes, given the restriction fetched after it failed.
- * Other RLS denials (not a member, …) keep their generic error.
+ * Where a failed write of `action` goes, given the restriction fetched after
+ * it failed. Other RLS denials (not a member, …), and writes the restriction
+ * allows (a suspended user may report or mute), keep their generic error.
  */
-export function writeFailureSurface(e: unknown, fresh: AccountRestriction | null, now: Date): "sheet" | "banned" | "generic" {
+export function writeFailureSurface(
+  e: unknown,
+  fresh: AccountRestriction | null,
+  action: WriteAction,
+  now: Date
+): "sheet" | "banned" | "generic" {
   if (!isEnforcementError(e)) return "generic";
-  const s = restrictionSurface(fresh, now);
-  return s === "banned" ? "banned" : s === "suspended" ? "sheet" : "generic";
+  if (restrictionSurface(fresh, now) === "banned") return "banned";
+  return writeBlocked(fresh, action, now) ? "sheet" : "generic";
 }
 
 // --- display -------------------------------------------------------------------------

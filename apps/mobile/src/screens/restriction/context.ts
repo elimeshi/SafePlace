@@ -11,8 +11,11 @@ export interface RestrictionContextValue {
   guard: (action: WriteAction, fn: () => void) => void;
   /** Like `guard`, but asks the server first (a suspension may have started since the app loaded). */
   guardFresh: (action: WriteAction) => Promise<boolean>;
-  /** A write failed: true when it was enforcement and the sheet / banned screen took over (no generic error then). */
-  handleWriteError: (e: unknown) => Promise<boolean>;
+  /**
+   * A write of `action` failed: true when enforcement blocks that action and the sheet / banned screen took
+   * over (no generic error then). Writes a suspension allows (report, mute, …) keep their generic error.
+   */
+  handleWriteError: (e: unknown, action: WriteAction) => Promise<boolean>;
   refresh: () => Promise<AccountRestriction>;
   appeal: (actionId: string, note: string) => Promise<void>;
 }

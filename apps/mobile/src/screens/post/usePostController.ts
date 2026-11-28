@@ -3,6 +3,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
 import type { Comment, MediaView, ReportTargetType } from "@safeplace/api-client";
+import type { WriteAction } from "@safeplace/visibility-policy";
 import { feedbackCopy } from "@safeplace/ui";
 import { useRestriction } from "@/screens/restriction/context";
 import { postCopy } from "./copy";
@@ -169,12 +170,12 @@ export function usePostController(backend: PostBackend, postId: string, init: De
   // --- actions ------------------------------------------------------------------------
 
   const guarded = useCallback(
-    async (fn: () => Promise<void>) => {
+    async (fn: () => Promise<void>, action?: WriteAction) => {
       try {
         await fn();
       } catch (e) {
-        // An enforcement failure opens the blocked sheet instead of a generic error (plan §5.2).
-        if (!(await handleWriteError(e))) flash(postCopy.toast.failed);
+        // An enforcement failure of a restricted write opens the blocked sheet instead of a generic error (plan §5.2).
+        if (!(action && (await handleWriteError(e, action)))) flash(postCopy.toast.failed);
       }
     },
     [flash, handleWriteError]
@@ -230,7 +231,7 @@ export function usePostController(backend: PostBackend, postId: string, init: De
       setDraft("");
       setImage(null);
       setReplyTo(null);
-    });
+    }, "comment");
     setSending(false);
   };
 
@@ -271,7 +272,7 @@ export function usePostController(backend: PostBackend, postId: string, init: De
     await guarded(async () => {
       await backend.shareToGroup(postId, groupId);
       flash(postCopy.toast.shared);
-    });
+    }, "post");
   };
 
   const dismissNotice = (mediaId: string) => {

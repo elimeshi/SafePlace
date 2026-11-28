@@ -130,7 +130,7 @@ export function useComposeController(ctx: ComposeContext) {
       if (stateRef.current.media) dispatch({ type: "mediaAttached", mediaId: id });
       else await removeMedia(supabase, id); // removed while it was uploading
     } catch (e) {
-      dispatch((await handleWriteError(e)) ? { type: "mediaRemoved" } : { type: "mediaFailed" });
+      dispatch((await handleWriteError(e, "media_upload")) ? { type: "mediaRemoved" } : { type: "mediaFailed" });
     }
   }, [ctx.userId, ensureDraft, handleWriteError]);
 
@@ -148,7 +148,7 @@ export function useComposeController(ctx: ComposeContext) {
       publishedRef.current = true;
       leave();
     } catch (e) {
-      dispatch({ type: (await handleWriteError(e)) ? "publishBlocked" : "publishFailed" });
+      dispatch({ type: (await handleWriteError(e, "post")) ? "publishBlocked" : "publishFailed" });
     }
   }, [ensureDraft, leave, guardFresh, handleWriteError]);
 

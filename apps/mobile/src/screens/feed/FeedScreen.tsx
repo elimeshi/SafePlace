@@ -434,13 +434,15 @@ export function FeedScreen() {
             onCopyLink={copyLink}
             onShareToGroup={() => {
               if (!shareTarget) return;
-              api.shareToGroup(e.item, shareTarget.groupId).then(
-                () => {
-                  closeSheet();
-                  feed.refreshPinned();
-                },
-                () => undefined
-              );
+              const groupId = shareTarget.groupId;
+              // Sharing writes a post: blocked while suspended (the blocked sheet replaces this one).
+              closeSheet();
+              restriction.guard("post", () => {
+                api.shareToGroup(e.item, groupId).then(
+                  () => feed.refreshPinned(),
+                  (err) => void restriction.handleWriteError(err, "post")
+                );
+              });
             }}
           />
         );

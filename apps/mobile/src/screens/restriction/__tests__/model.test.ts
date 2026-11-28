@@ -20,14 +20,15 @@ describe("restriction surfaces", () => {
   });
 
   it.each([
-    ["RLS denial while suspended", RLS, SUSPENDED, "sheet"],
-    ["profile guard while suspended", new Error("account restricted: profile_edit"), SUSPENDED, "sheet"],
-    ["RLS denial while banned", RLS, BANNED, "banned"],
-    ["RLS denial, not restricted (e.g. not a member)", RLS, NO_RESTRICTION, "generic"],
-    ["RLS denial after the suspension ended", RLS, EXPIRED, "generic"],
-    ["network failure while suspended", new Error("Failed to fetch"), SUSPENDED, "generic"],
-  ] as const)("write failure: %s → %s", (_n, e, fresh, out) => {
-    expect(writeFailureSurface(e, fresh, NOW)).toBe(out);
+    ["comment RLS denial while suspended", RLS, SUSPENDED, "comment", "sheet"],
+    ["profile guard while suspended", new Error("account restricted: profile_edit"), SUSPENDED, "profile_edit", "sheet"],
+    ["report RLS denial while suspended (reporting is allowed)", RLS, SUSPENDED, "report", "generic"],
+    ["RLS denial while banned", RLS, BANNED, "interaction", "banned"],
+    ["RLS denial, not restricted (e.g. not a member)", RLS, NO_RESTRICTION, "post", "generic"],
+    ["RLS denial after the suspension ended", RLS, EXPIRED, "post", "generic"],
+    ["network failure while suspended", new Error("Failed to fetch"), SUSPENDED, "post", "generic"],
+  ] as const)("write failure: %s → %s", (_n, e, fresh, action, out) => {
+    expect(writeFailureSurface(e, fresh, action, NOW)).toBe(out);
   });
 
   it.each([
