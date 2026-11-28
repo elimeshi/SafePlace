@@ -1,5 +1,5 @@
 -- ============================================================================
--- Phase 8a — console admin API, penalty appeals, the overturn link
+-- Phase 8a — console admin API, penalty appeals, restored-media review
 --
 -- Spec: docs/plans/phase-8-admin-portal.md §2 forks 2, 7, 15–17, 22–25, §3.4,
 -- §3.5, §4.2 (admin and app-facing blocks), §4.4, §10 q1/q2/q9; ADRs 0022
@@ -34,12 +34,25 @@
 -- original decision time; the new action stands as the appeal outcome
 -- (appeal_status 'upheld', not appealable again).
 --
--- Overturn link: a removed media item restored by a classification appeal
--- (old 'removed' → new level, by Task 7's review_decide or anyone else) voids
--- every standing action of that item's prohibited_media case, resolves the
--- case and any open appeal of those actions, and audits it — the same effect
--- as appeal_decide 'overturn'. A trigger on media_items, so the review API
--- needs no change.
+-- Restored media (lead decision after the security review): a removed item
+-- restored by a classification appeal (old 'removed' → a level) never voids,
+-- overturns or closes anything by itself — a reviewer (or an admin acting as
+-- one) must not be able to lift a ban. A trigger on media_items instead puts
+-- every standing action of that item's prohibited_media case in front of an
+-- admin: a system-initiated penalty_appeal case (pattern.media_restored), or,
+-- when an appeal is already pending, the flag on that appeal's case. Admins
+-- then decide it with appeal_decide (a ban still needs a senior admin).
+--
+-- Reporter privacy: the other party in a transcript has no message id, and
+-- user_search matches content ids only for content some case is about, so a
+-- transcript cannot be turned into the reporter's identity without the
+-- logged reveal. A false_report decision logs the reveal it implies.
+-- The penalized user reads their action without its `reason` (an admin's
+-- free text; kept in the audit row).
+--
+-- Concurrency: decisions lock the subject's profile row first, as their own
+-- statement, so the later statements (ladder proposal, refresh) read the
+-- state the previous decision committed.
 --
 -- Decisions need the caller's live take on the case (case_take, lock of
 -- moderation_config.case_lock_minutes, derived from taken_until like review
@@ -132,7 +145,12 @@ begin
      set appeal_status = 'overturned', appeal_decided_by_moderator_id = p_actor, appeal_decided_at = now()
    where x.id = p_action_id
   returning * into a;
-  if p_restore and (a.content_ref ->> 'removed')::boolean then
+  -- Text another standing action removed stays removed.
+  if p_restore and (a.content_ref ->> 'removed')::boolean
+     and not exists (select 1 from public.moderation_actions o
+                      where o.id <> a.id and o.appeal_status <> 'overturned'
+                        and o.content_ref ->> 'id' = a.content_ref ->> 'id'
+                        and (o.content_ref ->> 'removed')::boolean) then
     case a.content_ref ->> 'kind'
       when 'post' then update public.posts set removed_at = null where id = (a.content_ref ->> 'id')::uuid;
       when 'comment' then update public.comments set removed_at = null where id = (a.content_ref ->> 'id')::uuid;
@@ -149,15 +167,19 @@ create function moderation.case_content(c moderation.conduct_cases)
   returns jsonb language sql stable set search_path = '' as $$
   select coalesce(
     (select jsonb_build_object('kind', 'post', 'id', p.id, 'text', p.text, 'created_at', p.created_at,
-                               'removed', p.removed_at is not null, 'deleted', false)
+                               'removed', p.removed_at is not null, 'deleted', false,
+                               'deleted_by_owner', p.deleted_by_owner_at is not null)
        from public.posts p where p.id = c.post_id),
     (select jsonb_build_object('kind', 'comment', 'id', x.id, 'text', x.text, 'created_at', x.created_at,
-                               'removed', x.removed_at is not null, 'deleted', false)
+                               'removed', x.removed_at is not null, 'deleted', false,
+                               'deleted_by_owner', x.deleted_by_owner_at is not null)
        from public.comments x where x.id = c.comment_id),
     (select jsonb_build_object('kind', 'message', 'id', m.id, 'text', m.text, 'created_at', m.created_at,
-                               'removed', m.removed_at is not null, 'deleted', false)
+                               'removed', m.removed_at is not null, 'deleted', false,
+                               'deleted_by_owner', m.deleted_by_owner_at is not null)
        from public.messages m where m.id = c.message_id),
-    (c.content_snapshot - 'author_id') || jsonb_build_object('id', null, 'removed', false, 'deleted', true)
+    (c.content_snapshot - 'author_id')
+      || jsonb_build_object('id', null, 'removed', false, 'deleted', true, 'deleted_by_owner', false)
   );
 $$;
 
@@ -469,9 +491,12 @@ begin
 end;
 $$;
 
--- Fork 25: the reported message and the `p_before_count` before it (5 by
--- default; more needs a reason). Text only, media as chips, the other party
--- anonymized. A deleted message falls back to the case snapshot alone.
+-- Fork 25: the reported message and the `p_before_count` before it. Counts
+-- are 5, 15, 25 … 105; each step past 5 needs a reason (its own audit row),
+-- and a call may go at most 10 past the most this admin already opened on
+-- this case. Text only, media as chips, the other party anonymized: no
+-- message id (an id would identify them through user_search). A deleted
+-- message falls back to the case snapshot alone.
 create function console.case_message_context(p_case_id uuid, p_before_count integer default 5, p_reason text default null)
   returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -480,10 +505,11 @@ declare
   v_reason text := nullif(btrim(p_reason), '');
   v_msgs jsonb;
   v_earlier integer := 0;
+  v_opened integer;
 begin
   perform staff.require('admin');
-  if p_before_count is null or p_before_count < 0 or p_before_count > 105 then
-    raise exception 'before_count must be 0..105' using errcode = '22023';
+  if p_before_count is null or p_before_count not between 5 and 105 or p_before_count % 10 <> 5 then
+    raise exception 'before_count must be 5, 15, 25 … 105' using errcode = '22023';
   end if;
   if p_before_count > 5 and v_reason is null then
     raise exception 'more than 5 earlier messages needs a reason' using errcode = '22023';
@@ -492,15 +518,23 @@ begin
   if c.id is null then
     raise exception 'case not found' using errcode = 'P0002';
   end if;
+  select coalesce(max((l.detail ->> 'before_count')::int), 5) into v_opened
+    from moderation.audit_log l
+   where l.actor_id = auth.uid() and l.action = 'case.message_context' and l.target_id = c.id::text;
+  if p_before_count > v_opened + 10 then
+    raise exception 'open earlier messages 10 at a time' using errcode = '22023';
+  end if;
   select * into m from public.messages x where x.id = c.message_id;
 
   if m.id is not null then
     select count(*)::int into v_earlier from public.messages x
      where x.conversation_id = m.conversation_id and (x.created_at, x.id) < (m.created_at, m.id);
     select jsonb_agg(jsonb_build_object(
-             'id', t.id, 'from', case when t.sender_id = m.sender_id then 'subject' else 'other' end,
-             'created_at', t.created_at, 'text', t.text, 'reported', t.id = m.id,
+             'id', case when t.sender_id = m.sender_id then t.id end,
+             'from', case when t.sender_id = m.sender_id then 'subject' else 'other' end,
+             'created_at', t.created_at, 'text', t.text, 'reported', t.id = m.id, 'deleted', false,
              'removed', t.removed_at is not null, 'deleted_for_everyone', t.deleted_for_everyone,
+             'deleted_by_owner', t.deleted_by_owner_at is not null,
              'media', coalesce((select jsonb_agg(moderation.media_chip(mi) order by mi.created_at, mi.id)
                                   from public.media_items mi where mi.message_id = t.id), '[]'::jsonb))
            order by t.created_at, t.id)
@@ -512,8 +546,8 @@ begin
   elsif c.content_snapshot ->> 'kind' = 'message' then
     v_msgs := jsonb_build_array(jsonb_build_object(
       'id', null, 'from', 'subject', 'created_at', c.content_snapshot -> 'created_at',
-      'text', c.content_snapshot ->> 'text', 'reported', true, 'removed', false,
-      'deleted_for_everyone', true, 'media', '[]'::jsonb));
+      'text', c.content_snapshot ->> 'text', 'reported', true, 'deleted', true, 'removed', false,
+      'deleted_for_everyone', false, 'deleted_by_owner', false, 'media', '[]'::jsonb));
   else
     raise exception 'case has no message' using errcode = '22023';
   end if;
@@ -578,6 +612,8 @@ declare
 begin
   perform staff.require('admin');
   c := moderation.case_taken(p_case_id);
+  -- Serialise decisions on one person; later statements see the committed state.
+  perform 1 from public.profiles p where p.id = c.subject_user_id for update;
   if jsonb_typeof(p_decision) is distinct from 'object'
      or v_type is null or v_type not in ('dismiss', 'false_report', 'remove_content', 'ladder', 'direct', 'send_media') then
     raise exception 'decision type must be dismiss, false_report, remove_content, ladder, direct or send_media'
@@ -723,7 +759,10 @@ begin
    where r.id in (select x.report_id from moderation.conduct_cases x where x.id = c.id or x.id = any (v_siblings));
 
   -- §3.4: a false report opens a case against the reporter; no automatic strike.
+  -- The new case names the reporter, so it is a reveal: log it as one.
   if v_type = 'false_report' then
+    perform moderation.audit(auth.uid(), staff.current_role()::text, 'case.reveal_reporter', 'case', c.id::text,
+                             null, 'false_report decision');
     insert into moderation.conduct_cases (kind, subject_user_id, report_category, pattern)
     values ('report', c.reporter_id, 'false_reporting', jsonb_build_object('false_report_case', c.id))
     returning id into v_new_case;
@@ -757,6 +796,9 @@ begin
   if c.kind <> 'penalty_appeal' then
     raise exception 'not a penalty appeal' using errcode = '22023';
   end if;
+  perform 1 from public.profiles p
+   where p.id = (select x.target_user_id from public.moderation_actions x where x.id = c.appeal_action_id)
+     for update;
   select * into a from public.moderation_actions x where x.id = c.appeal_action_id for update;
   if a.id is null then
     raise exception 'appealed action not found' using errcode = 'P0002';
@@ -900,7 +942,8 @@ end;
 $$;
 
 -- Exact match on display name (case-insensitive), a user id, or the id of a
--- post, comment or message (its author).
+-- post, comment or message that a conduct case is about (its author). Any
+-- other content id finds nothing: it could unmask a transcript's other party.
 create function console.user_search(p_q text)
   returns table (user_id uuid, display_name text, account_status public.account_status,
                  suspended_until timestamptz, matched text)
@@ -924,9 +967,12 @@ begin
          case when p.suspended_until > now() then p.suspended_until end, h.matched
     from (select x.id as uid, 'name'::text as matched from public.profiles x where lower(x.display_name) = lower(v_q)
           union all select v_id, 'user_id' where v_id is not null
-          union all select x.author_id, 'post' from public.posts x where x.id = v_id
-          union all select x.author_id, 'comment' from public.comments x where x.id = v_id
-          union all select x.sender_id, 'message' from public.messages x where x.id = v_id) h
+          union all select x.author_id, 'post' from public.posts x
+                     where x.id = v_id and exists (select 1 from moderation.conduct_cases c where c.post_id = x.id)
+          union all select x.author_id, 'comment' from public.comments x
+                     where x.id = v_id and exists (select 1 from moderation.conduct_cases c where c.comment_id = x.id)
+          union all select x.sender_id, 'message' from public.messages x
+                     where x.id = v_id and exists (select 1 from moderation.conduct_cases c where c.message_id = x.id)) h
     join public.profiles p on p.id = h.uid
    order by p.display_name, p.id
    limit 50;
@@ -1043,13 +1089,20 @@ begin
 end;
 $$;
 
--- --- overturn link: restored media voids its prohibited_media penalty --------------------------
-create function moderation.void_on_media_restore()
+-- --- restored media goes back to an admin -------------------------------------------------------
+-- Never voids, overturns or closes anything (see header). Each standing action
+-- of the item's prohibited_media case(s) without a pending appeal gets a
+-- system-initiated penalty_appeal case (lane appeals); a pending appeal's case
+-- is flagged instead, as is a prohibited case still undecided.
+create function moderation.review_on_media_restore()
   returns trigger language plpgsql security definer set search_path = '' as $$
 declare
   v_cases uuid[];
-  v_actions uuid[];
-  v_id uuid;
+  v_flag jsonb := jsonb_build_object('media_restored', true, 'media_item_id', new.id, 'restored_at', now());
+  v_opened uuid[] := '{}';
+  v_flagged uuid[];
+  a public.moderation_actions;
+  v_case uuid;
 begin
   select coalesce(array_agg(c.id), '{}') into v_cases
     from moderation.conduct_cases c
@@ -1058,31 +1111,48 @@ begin
   if cardinality(v_cases) = 0 then
     return null;
   end if;
-  select coalesce(array_agg(a.id), '{}') into v_actions
-    from public.moderation_actions a where a.case_id = any (v_cases) and a.appeal_status <> 'overturned';
-  foreach v_id in array v_actions loop
-    perform moderation.void_action(v_id, null, true);
+
+  for a in
+    select * from public.moderation_actions x
+     where x.case_id = any (v_cases) and x.appeal_status not in ('overturned', 'pending')
+     order by x.id for update
+  loop
+    update public.moderation_actions x set appeal_status = 'pending' where x.id = a.id;
+    insert into moderation.conduct_cases (kind, subject_user_id, appeal_action_id, appeal_note, pattern)
+    values ('penalty_appeal', a.target_user_id, a.id, 'media restored on classification appeal',
+            v_flag || jsonb_build_object('system', true))
+    returning id into v_case;
+    v_opened := v_opened || v_case;
   end loop;
-  -- The verdict is gone, so the case and any open appeal of its actions are moot.
-  update moderation.conduct_cases c
-     set status = 'resolved', resolution = 'media_restored', resolved_at = now(), taken_by = null, taken_until = null
-   where c.status <> 'resolved'
-     and (c.id = any (v_cases) or c.appeal_action_id = any (v_actions));
-  perform moderation.audit(auth.uid(), coalesce(staff.current_role()::text, 'system'), 'penalty.void_media_restored',
+
+  with f as (
+    update moderation.conduct_cases c set pattern = coalesce(c.pattern, '{}'::jsonb) || v_flag
+     where c.status <> 'resolved' and not c.id = any (v_opened)
+       and (c.id = any (v_cases)
+            or c.appeal_action_id in (select x.id from public.moderation_actions x
+                                       where x.case_id = any (v_cases) and x.appeal_status = 'pending'))
+    returning c.id
+  ) select coalesce(array_agg(f.id), '{}') into v_flagged from f;
+
+  perform moderation.audit(auth.uid(), coalesce(staff.current_role()::text, 'system'), 'penalty.media_restored_review',
                            'media_item', new.id::text,
-                           jsonb_build_object('cases', to_jsonb(v_cases), 'actions', to_jsonb(v_actions),
-                                              'classification', new.classification), null);
+                           jsonb_build_object('cases', to_jsonb(v_cases), 'opened', to_jsonb(v_opened),
+                                              'flagged', to_jsonb(v_flagged), 'classification', new.classification),
+                           null);
   return null;
 end;
 $$;
 
-create trigger media_items_void_on_restore
+create trigger media_items_review_on_restore
   after update of classification on public.media_items
   for each row when (old.classification = 'removed' and new.classification <> 'removed')
-  execute function moderation.void_on_media_restore();
+  execute function moderation.review_on_media_restore();
+
+-- --- penalized users read their action without the admin's free text (P7) ---------------------
+revoke select (reason) on public.moderation_actions from authenticated;
 
 -- --- grants -------------------------------------------------------------------------------------------
-revoke all on function moderation.void_on_media_restore() from public, anon, authenticated;
+revoke all on function moderation.review_on_media_restore() from public, anon, authenticated;
 
 revoke all on function
   console.cases_list(moderation.case_kind, moderation.lane, text, uuid, integer),

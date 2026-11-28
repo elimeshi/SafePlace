@@ -91,6 +91,11 @@ export interface PostContext {
   authorBanned: boolean;
   /** `removed_at` is set: an admin removed it (Phase 8 plan §3.4). */
   removed: boolean;
+  /**
+   * The author deleted it while a legal hold covered it, so it was kept
+   * (`deleted_by_owner_at`). Gone for everyone, the author included.
+   */
+  deletedByOwner: boolean;
 }
 
 /** What a visibility decision about a comment needs to know. */
@@ -98,6 +103,7 @@ export interface CommentContext {
   authorId: string;
   authorBanned: boolean;
   removed: boolean;
+  deletedByOwner: boolean;
   post: PostContext;
 }
 
@@ -203,6 +209,12 @@ export interface MediaItemContext {
    * space/membership relationship, never inferred from exposure alone.
    */
   isWithinViewersFamilySpace: boolean;
+  /**
+   * The parent post, comment or message is gone for everyone: removed by an
+   * admin, or deleted by its author under a legal hold. Hides the media from
+   * its uploader too (SQL: visibility.media_parent_live).
+   */
+  parentGone: boolean;
 }
 
 /**

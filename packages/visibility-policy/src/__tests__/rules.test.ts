@@ -164,7 +164,7 @@ describe("canViewMedia — both axes combined", () => {
         classification: "contains_women",
         levels: lv({ sex: 1 }),
         exposure: [{ kind: "public" }],
-        isWithinViewersFamilySpace: false,
+        isWithinViewersFamilySpace: false, parentGone: false,
         uploaderId: "author-1",
       })
     ).toBe(false);
@@ -175,7 +175,7 @@ describe("canViewMedia — both axes combined", () => {
         classification: "general",
         levels: lv(),
         exposure: [{ kind: "group", groupId: "some-other-group" }],
-        isWithinViewersFamilySpace: false,
+        isWithinViewersFamilySpace: false, parentGone: false,
         uploaderId: "author-1",
       })
     ).toBe(false);
@@ -186,7 +186,7 @@ describe("canViewMedia — both axes combined", () => {
         classification: "general",
         levels: lv(),
         exposure: [{ kind: "public" }],
-        isWithinViewersFamilySpace: false,
+        isWithinViewersFamilySpace: false, parentGone: false,
         uploaderId: "author-1",
       })
     ).toBe(true);
@@ -207,7 +207,7 @@ describe("the uploader always sees their own content", () => {
         classification: "contains_women",
         levels: lv({ sex: 1 }),
         exposure: [{ kind: "public" }],
-        isWithinViewersFamilySpace: false,
+        isWithinViewersFamilySpace: false, parentGone: false,
         uploaderId: "me",
       })
     ).toBe(true);
@@ -220,7 +220,7 @@ describe("the uploader always sees their own content", () => {
         classification: "pending_review",
         levels: null,
         exposure: [{ kind: "public" }],
-        isWithinViewersFamilySpace: false,
+        isWithinViewersFamilySpace: false, parentGone: false,
         uploaderId: "me",
       })
     ).toBe(true);
@@ -239,7 +239,7 @@ describe("the uploader always sees their own content", () => {
         classification: "contains_women",
         levels: lv({ sex: 1 }),
         exposure: [{ kind: "public" }],
-        isWithinViewersFamilySpace: false,
+        isWithinViewersFamilySpace: false, parentGone: false,
         uploaderId: "me",
       })
     ).toBe(false);
@@ -252,7 +252,7 @@ describe("canViewMedia — unclassified (pipeline in flight)", () => {
     levels: null,
     exposure: [{ kind: "public" }] as const,
     uploaderId: "author-1",
-    isWithinViewersFamilySpace: false,
+    isWithinViewersFamilySpace: false, parentGone: false,
   };
 
   it("lets the uploader see their own media while it is still unclassified", () => {
@@ -525,7 +525,7 @@ describe("per-group levels — every group, Family Space and avatar branch", () 
   it("the uploader sees their own media even with a non-sex level above their own max", () => {
     const me = makeViewer({ userId: "me", filterSettings: { ...resolveDefaultFilterSettings("male"), contentLevels: ZERO } });
     expect(
-      canViewMedia(me, { ...general(lv({ violence: 2 })), exposure: [{ kind: "public" }], isWithinViewersFamilySpace: false, uploaderId: "me" })
+      canViewMedia(me, { ...general(lv({ violence: 2 })), exposure: [{ kind: "public" }], isWithinViewersFamilySpace: false, parentGone: false, uploaderId: "me" })
     ).toBe(true);
   });
 

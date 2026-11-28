@@ -480,5 +480,7 @@ export function postContextOf(item: PostItem): PostContext | null {
     authorBanned: false,
     // shortcut: column lands in Phase 8 migration, wire it then
     removed: false,
+    // The feed returns only visible posts, so a kept-after-delete post never reaches here.
+    deletedByOwner: false,
   };
 }

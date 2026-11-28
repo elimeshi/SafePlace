@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { configure, render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import type { AdminApi } from "../api/admin";
@@ -7,6 +7,9 @@ import type { ConsoleMe, ConsoleSessionApi } from "../api/session";
 import { SessionProvider } from "../auth/SessionContext";
 import { AdminProvider } from "../pages/admin/context";
 import { ReviewProvider } from "../pages/review/context";
+
+// First renders resolve the session through several promises; 1 s (the default) is too tight on a loaded box (see vite.config testTimeout).
+configure({ asyncUtilTimeout: 15_000 });
 
 export const staff = (role: ConsoleMe["role"], over: Partial<ConsoleMe> = {}): ConsoleMe => ({
   role,
