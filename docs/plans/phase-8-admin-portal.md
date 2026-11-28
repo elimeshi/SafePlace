@@ -280,13 +280,14 @@ session):
   - requires the caller's active claim;
   - returns the anonymized task (`reviewerTaskView`, §4.5);
   - returns `ai_levels` only when the AI-answer mode is `shown`.
-- `console.review_media_path(task_id, media_item_id)`:
-  - returns `storage_path` under an active claim;
-  - audit-logs a `media_open` row.
-  - A new `storage.objects` SELECT policy lets a staff caller sign a path only when
-    `visibility.can_sign_review_media(path)` holds (active claim on a task holding that
-    path; admin also acknowledged).
-  - Signed URL TTL is 60 s, set by the client and enforced again by the policy.
+- `console.review_media_ticket(task_id, media_item_id)` (ADR 0021 amendment
+  2026-11-28; replaces `review_media_path` and the storage signing policy):
+  - returns a 60-second ticket under an active claim on that media's task, never a
+    storage path (it names the uploader) or a signed URL (a bearer link);
+  - audit-logs a `review.media_open` row.
+  - The pipeline service's `GET /review/media?ticket=…` redeems it with the service role
+    (`moderation.redeem_review_media_ticket`: unexpired, holder still active, claim
+    still active) and streams the bytes with `no-store`; any failure is a 404.
 - `console.review_log_reveal(task_id, media_item_id, kind)`:
   - `kind` is `reveal` or `colour`;
   - best-effort UI telemetry for the audit log;
