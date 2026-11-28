@@ -35,7 +35,8 @@ function task(overrides: Partial<ReviewTaskRecord> = {}): ReviewTaskRecord {
     aiLevels: { sex: 1, violence: 0, religion: "uncertain", addictions: 0 },
     claimedBy: "rev-1",
     claimedUntil: new Date(NOW.getTime() + min(10)),
-    priorDeciders: [],
+    priorDecisions: [],
+    appealsFiledAt: [],
     ...overrides,
   };
 }
@@ -77,12 +78,18 @@ describe("canSignReviewMedia", () => {
 });
 
 describe("canDecideReviewTask", () => {
-  it("allows the claim holder who has not decided this media before", () => {
-    expect(canDecideReviewTask(actor(), task({ priorDeciders: ["rev-9"] }), NOW)).toBe(true);
-  });
-  it("refuses a prior decider (two pairs of eyes)", () => {
-    expect(canDecideReviewTask(actor(), task({ priorDeciders: ["rev-1"] }), NOW)).toBe(false);
-  });
+  const at = (m: number) => new Date(NOW.getTime() + min(m));
+  const mine = [{ reviewerId: "rev-1", at: at(-60) }];
+  const cases: [string, Partial<ReviewTaskRecord>, boolean][] = [
+    ["someone else decided before", { priorDecisions: [{ reviewerId: "rev-9", at: at(-60) }], reason: "ai_classification_appeal" }, true],
+    ["own earlier decision, fresh report task, no appeal", { priorDecisions: mine }, true],
+    ["own earlier decision, appeal filed before it", { priorDecisions: mine, appealsFiledAt: [at(-90)] }, true],
+    ["own earlier decision, appeal task", { priorDecisions: mine, reason: "ai_classification_appeal" }, false],
+    ["own earlier decision, appeal filed after it", { priorDecisions: mine, appealsFiledAt: [at(-30)] }, false],
+  ];
+  for (const [label, over, want] of cases) {
+    it(label, () => expect(canDecideReviewTask(actor(), task(over), NOW)).toBe(want));
+  }
   it("refuses whatever canSignReviewMedia refuses", () => {
     expect(canDecideReviewTask(actor(), task({ claimedBy: "rev-2" }), NOW)).toBe(false);
   });

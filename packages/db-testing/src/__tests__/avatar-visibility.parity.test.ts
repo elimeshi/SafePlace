@@ -44,12 +44,18 @@ describe("avatar visibility matches canViewProfilePhoto", () => {
         )
       );
       const byId = new Map(rows.map((r) => [r.id, r]));
+      const { rows: objects } = await db.asUser(viewer.id, (q) =>
+        q.query<{ name: string }>(`select name from storage.objects where name = any($1)`, [TARGETS.map((t) => `media/${t.avatar!.id}`)])
+      );
+      const signable = new Set(objects.map((o) => o.name));
 
       for (const target of TARGETS) {
         const exp = expectedAvatar(viewer, target);
         const row = byId.get(target.id);
         const label = `${viewer.key} → ${target.key}(${target.avatar?.classification} ${JSON.stringify(target.avatar?.levels)})`;
 
+        // Storage agrees with the profile: the bytes are signable exactly when the avatar is served.
+        expect(signable.has(`media/${target.avatar!.id}`), `${label}: signable`).toBe(exp.avatarVisible);
         expect(row !== undefined, `${label}: profileVisible`).toBe(exp.profileVisible);
         if (!row) continue;
 

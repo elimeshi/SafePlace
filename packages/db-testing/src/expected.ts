@@ -8,6 +8,7 @@
 import {
   canViewMedia,
   canViewPost,
+  canViewProfile,
   canViewProfilePhoto,
   isMediaRowVisible,
   viewerSatisfiesAudience,
@@ -62,10 +63,6 @@ export function viewerOf(u: UserFixture): Viewer {
   };
 }
 
-export function isBlockedBetween(a: string, b: string): boolean {
-  return BLOCKS.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
-}
-
 export interface ExpectedMedia {
   /** Viewer can even KNOW the media exists (base RLS row visibility). */
   rowPresent: boolean;
@@ -101,9 +98,7 @@ export function expectedAvatar(
   viewer: UserFixture,
   target: UserFixture
 ): ExpectedAvatar {
-  // A banned profile is hidden from everyone, its owner included.
-  const profileVisible =
-    !target.banned && (viewer.id === target.id || !isBlockedBetween(viewer.id, target.id));
+  const profileVisible = canViewProfile(viewerOf(viewer), { userId: target.id, banned: target.banned ?? false, deleted: false });
   // No avatar at all: nothing to withhold (avatar_permitted(null) = true).
   const avatar = target.avatar ?? {
     classification: "general" as const,
