@@ -17,6 +17,9 @@ const FIXTURES: Record<string, { session: boolean; me?: ConsoleMe; totp?: boolea
   admin: { session: true, me: senior },
   adminInReview: { session: true, me: { ...senior, review_entered: true } },
   sessionError: { session: true },
+  // Review-area lab screens use the reviewer session (the default) except these two.
+  rAsAdmin: { session: true, me: { ...senior, review_entered: true } },
+  aEnterReview: { session: true, me: senior },
 };
 
 export function fixtureApi(name: string): ConsoleSessionApi {

@@ -3,9 +3,12 @@ import { useSession } from "./auth/SessionContext";
 import { AUTH_PATH, areaAccess, homePath, type Area } from "./auth/state";
 import type { NavKey } from "./components/Shell";
 import { shellCopy } from "./copy/shell";
-import { reviewCopy } from "./copy/review";
 import { AuthRoute, SessionError } from "./pages/Auth";
 import { NoAccess, Placeholder } from "./pages/Placeholder";
+import { EnterReview } from "./pages/review/EnterReview";
+import { HistoryPage } from "./pages/review/HistoryPage";
+import { QueuePage } from "./pages/review/QueuePage";
+import { TaskRoute } from "./pages/review/TaskPage";
 
 /** Every area route needs an active staff session at aal2 (plan §5.1, fork 5). */
 function RequireStaff() {
@@ -33,20 +36,13 @@ function Home() {
   return me ? <Navigate to={homePath(me)} replace /> : null;
 }
 
-// Placeholders until Task 13 (review), Task 14 (admin 8a) and milestone 8b fill them.
-const REVIEW_PAGES: ReadonlyArray<readonly [string, NavKey, string]> = [
-  ["task/:id", "tasks", reviewCopy.queueTitle],
-  ["history", "history", reviewCopy.historyTitle],
-  ["rubric", "rubric", shellCopy.nav.rubric],
-];
+// Placeholders until Task 14 (admin 8a) and milestone 8b fill them.
 const ADMIN_PAGES: ReadonlyArray<readonly [string, NavKey | undefined, string]> = [
   ["cases", "cases", shellCopy.nav.cases],
   ["cases/:id", "cases", shellCopy.nav.cases],
   ["users", "users", shellCopy.nav.users],
   ["users/:id", "users", shellCopy.nav.users],
   ["audit", "audit", shellCopy.nav.audit],
-  // Task 14: after the review-entry acknowledgement RPC succeeds, call refresh() so review_entered updates.
-  ["enter-review", undefined, shellCopy.toReview],
   ["reviewers", "reviewers", shellCopy.nav.reviewers],
   ["classifier", "classifier", shellCopy.nav.classifier],
   ["settings", "settings", shellCopy.nav.settings],
@@ -60,14 +56,15 @@ export function AppRoutes() {
       <Route element={<RequireStaff />}>
         <Route index element={<Home />} />
         <Route path="review" element={<AreaGuard area="review" />}>
-          <Route index element={<Placeholder area="review" nav="tasks" title={reviewCopy.queueTitle} />} />
-          {REVIEW_PAGES.map(([path, nav, title]) => (
-            <Route key={path} path={path} element={<Placeholder area="review" nav={nav} title={title} />} />
-          ))}
+          <Route index element={<QueuePage />} />
+          <Route path="task/:id" element={<TaskRoute />} />
+          <Route path="history" element={<HistoryPage />} />
+          <Route path="rubric" element={<Placeholder area="review" nav="rubric" title={shellCopy.nav.rubric} />} />
         </Route>
         <Route path="admin" element={<AreaGuard area="admin" />}>
           {/* 8a: the dashboard is 8b, so /admin opens the cases. */}
           <Route index element={<Navigate to="cases" replace />} />
+          <Route path="enter-review" element={<EnterReview />} />
           {ADMIN_PAGES.map(([path, nav, title]) => (
             <Route key={path} path={path} element={<Placeholder area="admin" nav={nav} title={title} />} />
           ))}

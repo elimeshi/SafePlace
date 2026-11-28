@@ -21,14 +21,17 @@ export function Dialog({
   icon,
   tone,
   wide,
+  light,
   footer,
   onClose,
   children,
 }: {
   title: ReactNode;
   icon?: IconName;
-  tone?: "dng" | "amb";
+  tone?: "dng" | "amb" | "ok";
   wide?: boolean;
+  /** Lighter scrim (lab rFeedback), the task stays readable behind it. */
+  light?: boolean;
   footer?: ReactNode;
   onClose: () => void;
   children?: ReactNode;
@@ -36,7 +39,7 @@ export function Dialog({
   const ref = useEscapeAndFocus(onClose);
   const titleId = useId();
   return (
-    <div className="c-scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className={`c-scrim${light ? " light" : ""}`} onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className={`c-dialog${wide ? " wide" : ""}`}>
         <h2 id={titleId}>
           {icon && (
