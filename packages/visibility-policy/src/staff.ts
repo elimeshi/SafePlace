@@ -46,8 +46,10 @@ export interface ReviewTaskRecord {
   aiLevels: Partial<Record<ContentGroup, number | "uncertain">> | null;
   claimedBy: string | null;
   claimedUntil: Date | null;
-  /** Reviewers who decided this media before: an appeal of their decision needs other eyes. */
-  priorDeciders: readonly string[];
+  /** Every reviewer decision on this media or a SHA-256-identical copy. */
+  priorDecisions: readonly { reviewerId: string; at: Date }[];
+  /** When each classification appeal on this media or a copy was filed. */
+  appealsFiledAt: readonly Date[];
 }
 
 export interface ReviewerTaskView {
@@ -111,9 +113,23 @@ export function canSignReviewMedia(actor: StaffActor, task: ReviewTaskRecord, no
   );
 }
 
-/** As canSignReviewMedia, plus two pairs of eyes: a prior decider never decides again (plan §2 fork 7). */
+/**
+ * Two pairs of eyes (plan §2 fork 7; SQL: moderation.review_is_prior_decider).
+ * A reviewer who decided this media (or a copy) is barred only where an
+ * uploader disputes that judgement: on an appeal task, or on any task once an
+ * appeal was filed after their first decision. A fresh report or AI task on
+ * media they decided before is theirs to take.
+ */
+export function isBarredPriorDecider(actorId: string, task: ReviewTaskRecord): boolean {
+  const mine = task.priorDecisions.filter((d) => d.reviewerId === actorId).map((d) => d.at.getTime());
+  if (mine.length === 0) return false;
+  const first = Math.min(...mine);
+  return task.reason === "ai_classification_appeal" || task.appealsFiledAt.some((a) => a.getTime() > first);
+}
+
+/** As canSignReviewMedia, plus two pairs of eyes. */
 export function canDecideReviewTask(actor: StaffActor, task: ReviewTaskRecord, now: Date): boolean {
-  return canSignReviewMedia(actor, task, now) && !task.priorDeciders.includes(actor.userId);
+  return canSignReviewMedia(actor, task, now) && !isBarredPriorDecider(actor.userId, task);
 }
 
 /**

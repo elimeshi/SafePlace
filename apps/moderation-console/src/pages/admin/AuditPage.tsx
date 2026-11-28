@@ -43,8 +43,16 @@ const target = (r: AuditRow) => {
   return label ? `${label} ${shortId(r.target_id ?? "")}` : (r.target_id ?? "—");
 };
 const role = (r: AuditRow) => (r.actor_role ? (a.roles[r.actor_role] ?? r.actor_role) : "");
-// shortcut: audit_list returns actor ids, not names (no staff list in 8a); show the id until it joins staff names.
-const actor = (r: AuditRow) => (r.actor_id ? shortId(r.actor_id) : a.roles.system);
+/** The staff member's name; an id only when the account is gone, "system" for no actor. */
+const actor = (r: AuditRow) => r.actor_name ?? (r.actor_id ? shortId(r.actor_id) : a.roles.system);
+
+/** The chip's [from, to) window, local days. */
+function windowOf(range: Range, from: string, to: string): { from: string | null; to: string | null } {
+  const day = (d: string, plus = 0) => new Date(new Date(`${d}T00:00`).getTime() + plus).toISOString();
+  if (range === "today") return { from: new Date(new Date().setHours(0, 0, 0, 0)).toISOString(), to: null };
+  if (range === "week") return { from: new Date(Date.now() - 7 * DAY).toISOString(), to: null };
+  return { from: from ? day(from) : null, to: to ? day(to, DAY) : null };
+}
 
 /** Lab `aAudit` and `aAuditEntry` (fork 23): append-only; the server scopes what each role reads. */
 export function AuditPage() {
@@ -62,14 +70,14 @@ export function AuditPage() {
 
   const load = useCallback(
     (beforeId: number | null = null) =>
-      api.audit({ actionPrefix: prefix ? `${prefix}.` : null, targetId: targetId || null, beforeId, limit: PAGE }).then(
+      api.audit({ actionPrefix: prefix ? `${prefix}.` : null, targetId: targetId || null, beforeId, limit: PAGE, ...windowOf(range, from, to) }).then(
         (r) => {
           setRows((prev) => (beforeId && Array.isArray(prev) ? [...prev, ...r] : r));
           setMore(r.length === PAGE);
         },
         () => setRows((prev) => (Array.isArray(prev) ? prev : "error"))
       ),
-    [api, prefix, targetId]
+    [api, prefix, targetId, range, from, to]
   );
   useEffect(() => void load(), [load]);
 
@@ -78,15 +86,7 @@ export function AuditPage() {
     setTargetId(targetInput.trim());
   };
 
-  // shortcut: audit_list has no date filter, so the range filters the loaded pages; add p_since/p_until to the RPC for long ranges.
-  const startToday = new Date(now).setHours(0, 0, 0, 0);
-  const inRange = (r: AuditRow) => {
-    const t = Date.parse(r.at);
-    if (range === "today") return t >= startToday;
-    if (range === "week") return t >= now - 7 * DAY;
-    return (!from || t >= new Date(`${from}T00:00`).getTime()) && (!to || t < new Date(`${to}T00:00`).getTime() + DAY);
-  };
-  const shown = Array.isArray(rows) ? rows.filter(inRange) : [];
+  const shown = Array.isArray(rows) ? rows : [];
   const entry = Array.isArray(rows) ? rows.find((r) => r.id === open) : undefined;
 
   const chip = (k: Range, label: string) => (
@@ -146,7 +146,7 @@ export function AuditPage() {
             >
               <td className="num">{when(r.at, now, true)}</td>
               <td>
-                <b dir="ltr">{actor(r)}</b>
+                <b>{actor(r)}</b>
               </td>
               <td>{role(r)}</td>
               <td>{actionLabel(r)}</td>
@@ -194,7 +194,7 @@ function Entry({ r, onClose }: { r: AuditRow; onClose: () => void }) {
           <dd>{time}</dd>
           <dt>{a.entry.actor}</dt>
           <dd>
-            <span dir="ltr">{actor(r)}</span> · {role(r)}
+            {actor(r)} · {role(r)}
           </dd>
           {"key" in d ? (
             <>

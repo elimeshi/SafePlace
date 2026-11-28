@@ -3,6 +3,13 @@ import { isContentLevels, type ContentLevels, type MediaClassification } from "@
 
 export const MEDIA_BUCKET = "media";
 
+/**
+ * How long a signed media URL lives. Short, so a URL copied out of the app
+ * stops working soon after visibility changes (a re-classification, a block,
+ * a removal). Screens sign per load, so a refetch re-signs.
+ */
+export const SIGNED_URL_TTL_SECONDS = 300;
+
 /** The four per-group level columns. media_items_visible serves them to the uploader only (NULL for everyone else). */
 export const LEVEL_COLUMNS = "sex_level, violence_level, religion_level, addictions_level";
 
@@ -78,7 +85,7 @@ export async function getSignedMediaUrl(
 
   const signed = await supabase.storage
     .from(MEDIA_BUCKET)
-    .createSignedUrl(row.storage_path, options.expiresInSeconds ?? 3600);
+    .createSignedUrl(row.storage_path, options.expiresInSeconds ?? SIGNED_URL_TTL_SECONDS);
   if (signed.error || !signed.data) {
     throw new Error(
       `getSignedMediaUrl: could not sign ${mediaId}: ${signed.error?.message ?? "unknown"}`

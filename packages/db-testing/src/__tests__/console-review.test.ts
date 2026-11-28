@@ -359,7 +359,7 @@ describe("review_get parity with reviewerTaskView", () => {
           id, reason: reported ? "user_report" : "ai_medium_confidence", contextKind, text: "post", groupName,
           uploaderId: m.uploaderId, reporterId: reported ? other.id : null, reportCategory: reported ? "contains_women" : null,
           reporterNote: reported ? "look" : null, uploaderNote: null, aiLevels: reported ? null : AI,
-          claimedBy: STAFF.reviewer, claimedUntil: null, priorDeciders: [],
+          claimedBy: STAFF.reviewer, claimedUntil: null, priorDecisions: [], appealsFiledAt: [],
         },
         mode
       );

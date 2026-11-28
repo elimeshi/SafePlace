@@ -9,6 +9,7 @@ import { SlaPill } from "../../components/Pill";
 import { Table } from "../../components/Table";
 import { Tabs } from "../../components/Tabs";
 import { adminCopy as c } from "../../copy/admin";
+import { reviewCopy } from "../../copy/review";
 import { useNow } from "../review/context";
 import { AT_RISK } from "../review/QueuePage";
 import { AdminShell, caseDue, ChipSelect, KindPill, LanePill, rowLane, useAdmin } from "./context";
@@ -19,13 +20,14 @@ type Tab = (typeof TABS)[number];
 const KINDS = Object.keys(c.kinds) as CaseKind[];
 const CATEGORIES = ["contains_women", "harassment", "dangerous_content", "spam", "misinformation", "other", "false_reporting"];
 
-/** One line per case without text (cases_list returns none): target, verdict level, or the appealed penalty. */
+/** Lab "תקציר": where, then the excerpt, the verdict, or the appealed penalty. */
 function summary(r: CaseRow): string {
-  const target = r.target_kind ? c.targets[r.target_kind] : "";
-  if (r.kind === "prohibited_media") return [target, c.row.level3].filter(Boolean).join(" · ");
+  const target = r.target_kind === "post" && r.audience ? c.postIn[r.audience] : r.target_kind ? c.targets[r.target_kind] : "";
+  if (r.kind === "prohibited_media")
+    return [target, r.prohibited_group && reviewCopy.groups[r.prohibited_group].he, c.row.level3].filter(Boolean).join(" · ");
   if (r.kind === "penalty_appeal")
     return [r.appeal_penalty && c.penalties[r.appeal_penalty], r.rule_key && c.rules[r.rule_key]].filter(Boolean).join(" · ");
-  return target;
+  return [target, r.excerpt && c.quote(r.excerpt, r.excerpt.length >= 80)].filter(Boolean).join(" · ");
 }
 
 /** Lab `aCases`, `aCasesEmpty`, `aLoading`, `aError`. */
@@ -161,10 +163,7 @@ export function CasesPage() {
               <td>
                 <span className="trunc">{summary(r)}</span>
               </td>
-              {/* shortcut: cases_list has no sibling count (the case view shows them); add it to the RPC to fill this. */}
-              <td className="num">
-                <span className="c-mute">—</span>
-              </td>
+              <td className="num">{r.sibling_count ? `+${r.sibling_count}` : <span className="c-mute">—</span>}</td>
               <td>
                 {resolved ? (
                   <span className="c-mute">{c.row.resolved}</span>
@@ -174,7 +173,7 @@ export function CasesPage() {
                   </SlaPill>
                 )}
               </td>
-              <td>{r.taken_by_me ? <b>{c.row.mine}</b> : r.taken ? c.row.taken : <span className="c-mute">—</span>}</td>
+              <td>{r.taken_by_me ? <b>{c.row.mine}</b> : r.taken ? (r.taken_by_name ?? c.row.taken) : <span className="c-mute">—</span>}</td>
             </tr>
           );
         })}

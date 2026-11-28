@@ -6,7 +6,7 @@
  * as chips {id, levels | null, removed}, never a path (fork 2).
  */
 import type { SupabaseClient } from "@safeplace/api-client";
-import type { ContentGroup, ContentLevels, PenaltyType } from "@safeplace/visibility-policy";
+import type { ContentGroup, ContentLevels, PenaltyType, ReviewReason } from "@safeplace/visibility-policy";
 
 export type CaseKind = "report" | "prohibited_media" | "abuse_pattern" | "penalty_appeal";
 export type CaseLane = "urgent" | "images" | "standard" | "appeals";
@@ -42,7 +42,7 @@ export const LADDER_RULES = [
 export type LadderRule = (typeof LADDER_RULES)[number];
 export type RuleKey = LadderRule | DirectRule;
 
-/** `cases_list`: no text and no media in the list. */
+/** `cases_list`: no media in the list; text only as an 80-character excerpt. */
 export interface CaseRow {
   id: string;
   kind: CaseKind;
@@ -62,7 +62,17 @@ export interface CaseRow {
   taken: boolean;
   taken_by_me: boolean;
   taken_until: string | null;
+  excerpt: string | null;
+  /** The post's (or the comment's post's) first audience. */
+  audience: Audience | null;
+  /** Other open reports on the same target. */
+  sibling_count: number;
+  taken_by_name: string | null;
+  prohibited_group: ProhibitedGroup | null;
 }
+
+export type Audience = "public" | "followers_only" | "group" | "family_space";
+export type ProhibitedGroup = Exclude<ContentGroup, "addictions">;
 
 export interface MediaChip {
   id: string;
@@ -92,6 +102,11 @@ export interface AdminCase {
     ladder_proposal: LadderStep;
     actions_total: number;
     open_cases: number;
+    created_at: string;
+    next_strike_expiry: string | null;
+    /** Earlier decisions, newest first (not this case's, not the appealed one); at most 3. */
+    last_decisions: { rule_key: string | null; penalty_type: PenaltyType; created_at: string }[];
+    reports_90d: { filed: number; filed_dismissed_ratio: number; received: number; received_upheld: number };
   } | null;
   target_kind: TargetKind | null;
   /**
@@ -105,6 +120,8 @@ export interface AdminCase {
     removed: boolean;
     deleted: boolean;
     deleted_by_owner: boolean;
+    /** Where a post or comment lives; a family space is never named. */
+    context: { audience: Audience | null; group_name: string | null; post_author_name: string | null } | null;
   } | null;
   text: string | null;
   media: MediaChip[];
@@ -112,7 +129,15 @@ export interface AdminCase {
   report: { category: string; note: string | null } | null;
   /** Reliability numbers only; the identity is behind `revealReporter` (§10 q9). */
   reporter: { hidden: true; reports_last_30d: number; dismissed_ratio: number } | null;
-  prohibited: { group: Exclude<ContentGroup, "addictions">; decided_at: string } | null;
+  prohibited: {
+    group: ProhibitedGroup;
+    decided_at: string;
+    reviewer_name: string | null;
+    /** The task reason the verdict came from. */
+    source: ReviewReason | null;
+    /** SHA-256-identical copies the verdict also removed (fork 19). */
+    copies: number;
+  } | null;
   appeal: {
     action_id: string;
     penalty_type: PenaltyType;
@@ -125,6 +150,7 @@ export interface AdminCase {
     content_ref: { kind: TargetKind; created_at: string; excerpt: string | null; media: boolean; removed: boolean } | null;
     origin_case_id: string | null;
     requires_senior: boolean;
+    decided_by_name: string | null;
   } | null;
   /**
    * Abuse-pattern numbers, or the restored-media flag: `media_restored` marks a
@@ -133,6 +159,9 @@ export interface AdminCase {
    */
   pattern: ({ system?: boolean; media_restored?: boolean } & Record<string, unknown>) | null;
   sibling_reports: { id: string; category: string; created_at: string }[];
+  /** moderation_config.ladder; DEFAULT_LADDER only when absent. */
+  ladder: LadderStep[] | null;
+  notes: { by_name: string | null; at: string; text: string }[];
 }
 
 export interface TranscriptMessage {
@@ -161,7 +190,8 @@ export type CaseDecision =
   | {
       type: "ladder";
       rule_key: LadderRule;
-      penalty: LadderStep;
+      /** Omitted: the server applies its own proposal. Set only when going lower. */
+      penalty?: LadderStep;
       reason?: string;
       confirm_name?: string;
       remove_content?: boolean;
@@ -200,8 +230,16 @@ export interface UserPage {
     appeal_decided_at: string | null;
     reduced_to_action_id: string | null;
     case_id: string | null;
+    content_removed: boolean;
+    content_kind: TargetKind | null;
+    decided_by_name: string | null;
   }[];
-  counts: { reports_filed: number; reports_dismissed_ratio: number | null; reports_received: number };
+  counts: {
+    reports_filed: number;
+    reports_filed_90d: number;
+    reports_dismissed_ratio: number | null;
+    reports_received: number;
+  };
   cases: { id: string; kind: CaseKind; lane: CaseLane; status: CaseStatus; created_at: string; resolution: string | null }[];
   legal_holds: { id: string; reason: string; set_at: string }[];
 }
@@ -224,6 +262,7 @@ export interface AuditRow {
   target_id: string | null;
   detail: Record<string, unknown> | null;
   reason: string | null;
+  actor_name: string | null;
 }
 
 export interface AuditFilter {
@@ -231,6 +270,9 @@ export interface AuditFilter {
   targetId?: string | null;
   beforeId?: number | null;
   limit?: number;
+  /** [from, to) as ISO instants. */
+  from?: string | null;
+  to?: string | null;
 }
 
 export type AdminErrorCode =
@@ -242,6 +284,7 @@ export type AdminErrorCode =
   | "taken_by_other"
   | "resolved"
   | "not_found"
+  | "stale"
   | "network";
 
 export class AdminError extends Error {
@@ -267,6 +310,8 @@ export interface AdminApi {
   user(userId: string): Promise<UserPage>;
   searchUsers(q: string): Promise<UserHit[]>;
   audit(filter: AuditFilter): Promise<AuditRow[]>;
+  /** A note on a case someone holds (1–1000 characters). */
+  note(caseId: string, text: string): Promise<void>;
 }
 
 /** Postgres error → screen error (Task 8 codes). Anything unknown is treated as a retryable failure. */
@@ -277,14 +322,16 @@ export function adminErrorCode(error: { code?: string; message?: string }): Admi
       if (/senior/i.test(msg)) return "needs_senior";
       return /take the case|no take/i.test(msg) ? "needs_take" : "forbidden";
     case "22023":
-      return /needs a reason/i.test(msg) ? "needs_reason" : "invalid";
+      if (/needs a reason/i.test(msg)) return "needs_reason";
+      // The case moved under the dialog: siblings changed, or the proposal became a ban.
+      return /also_resolve|typed exactly/i.test(msg) ? "stale" : "invalid";
     case "P0002":
     case "23503":
       return "not_found";
     case "55000":
       return "resolved";
     case "55P03":
-      return "taken_by_other";
+      return /sibling/i.test(msg) ? "stale" : "taken_by_other";
     default:
       return "network";
   }
@@ -321,6 +368,9 @@ export function supabaseAdminApi(supabase: SupabaseClient): AdminApi {
         p_target_id: f.targetId ?? null,
         p_before_id: f.beforeId ?? null,
         p_limit: f.limit ?? 50,
+        p_from: f.from ?? null,
+        p_to: f.to ?? null,
       }),
+    note: (caseId, text) => rpc("case_note", { p_case_id: caseId, p_note: text }),
   };
 }
