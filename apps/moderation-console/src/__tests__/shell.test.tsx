@@ -25,7 +25,8 @@ describe("role guard", () => {
     ["senior_admin", { review_entered: true }, "/review", reviewCopy.queueTitle],
   ] as const)("%s %j on %s sees %s", async (role, over, path, heading) => {
     renderAt(path, fakeApi(staff(role, over)), <AppRoutes />);
-    expect(await screen.findByRole("heading", { name: heading })).toBeTruthy();
+    // The review-entry warning repeats its title in the top bar and the card (lab aEnterReview).
+    expect((await screen.findAllByRole("heading", { name: heading })).length).toBeGreaterThan(0);
   });
 });
 

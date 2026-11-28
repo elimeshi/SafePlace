@@ -312,3 +312,15 @@ textarea.c-input{resize:vertical}
 .c-qr.real{display:block}
 .c-qr img{display:block;width:100%;height:100%}
 .c-link button{background:none;border:0;padding:0;color:inherit}
+/* review area */
+.c-top .crumb a{color:inherit;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+.c-tablecard{overflow:auto}
+.c-frame .img img{width:100%;height:100%;display:block;object-fit:contain;user-select:none;-webkit-user-drag:none}
+.c-seg{outline:none}
+.c-seg span{cursor:pointer;user-select:none}
+.c-seg[aria-disabled] span{cursor:default}
+.c-btn.holding{opacity:.7}
+.c-scrim.light{background:rgba(16,26,58,.25)}
+/* The dialog box takes focus on open so Tab starts inside it; the ring belongs on its controls. */
+.desk .c-dialog:focus-visible{outline:none}
+.c-dialog h2 .ic.ok{background:var(--c-success-soft);color:var(--c-success)}
