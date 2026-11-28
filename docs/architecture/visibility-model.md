@@ -192,6 +192,126 @@ The Family Space carve-out over audiences is safe only because a Family Space
 never mixes with another audience kind (`isAudienceSetValid`, pending Eli's
 confirmation, ADR 0017).
 
+### 4b. Staff access, penalties and removed content (Phase 8a)
+
+The moderation console is a deliberate, narrow exception to everything above.
+Staff see media that the app withholds. The exception is enforced in the
+database, not in the console UI (ADR 0020, ADR 0021). Migrations:
+`20261122100000_staff_identity`, `…100200_account_enforcement`,
+`…100350_enforcement_hardening`, `…100360_hardening_followups`,
+`…100400_console_review_api`, `…100500_console_admin_api`.
+
+#### Staff are not viewers
+
+- **Separate accounts.** Staff accounts are separate Supabase Auth users flagged
+  `app_metadata.staff = true`. `handle_new_user` gives them no profile and no
+  filter settings.
+- **No app reads.** Every app table carries a restrictive SELECT policy
+  `<table>_app_reader` using `visibility.viewer_reads_app()`: the caller has a
+  profile, is not banned, and is not staff. The SECURITY DEFINER predicates and
+  counts check it too: `post_visible`, `media_url_permitted`, `follower_count`
+  and the other counts. A staff JWT therefore reads nothing from the app.
+- **No app writes.** `visibility.account_write_allowed` is false without a
+  profile.
+- **No privileges through app RPCs.** App RPCs treat a staff caller as no user
+  (`visibility.is_staff()`). For example, `my_account_restriction` answers
+  `none`.
+- **No table grants.** No client role holds a grant on any table in `staff` or
+  `moderation`. `staff` is not an exposed schema (`moderation` is, for the
+  pipeline's service-role calls; with no client grants that exposes nothing).
+
+#### The only door: `console.*`
+
+- **SECURITY DEFINER functions only.** The exposed `console` schema holds
+  functions only, each SECURITY DEFINER.
+- **Role check first.** Each function begins with `staff.require(min_role)`.
+  `staff.current_role()` returns a role only for an **active** member whose JWT
+  is **`aal2`** (TOTP). Deactivation therefore bites on the next call.
+- **Every call is audited.** Each call writes one `moderation.audit_log` row and
+  returns purpose-shaped rows, never a table.
+- **One exception, `console.me()`.** It is the login probe: it reads only the
+  caller's own membership, works at aal1, and writes no audit row.
+- **Review-area gate.** Reviewer and up may enter. An admin also needs a
+  `staff.review_entries` row for the current JWT `session_id`, written by
+  `console.review_enter()` after the "possibly improper media" warning.
+
+#### What a reviewer sees (fork 10, mirror of `reviewerTaskView`)
+
+| Sees | Never sees |
+|---|---|
+| post or comment text, context kind, group name | uploader or reporter identity: they are "User A" / "User B" |
+| task reason, report category, the reporter's note | avatar, user history, Family Space name ("private family space") |
+| the uploader's appeal note | message text and the reporter's note on a message (it may quote the message), until Eli rules |
+| the AI's levels only in mode `shown`, or after deciding in `blind_then_feedback` | a storage path or a signed URL |
+
+- **The list.** `console.review_list` shows no text and no media.
+- **Media.** Bytes come only through a 60-second ticket under an active claim,
+  redeemed by the pipeline's `GET /review/media` proxy
+  (`moderation-pipeline.md` §4.6).
+- **The blur** is wellbeing, not access control.
+
+#### What an admin sees (fork 2, mirror of `adminCaseView`)
+
+- **Never an image.** Media appears as chips `{id, levels | null, removed}`, with
+  no path and no thumbnail. An admin sees images only by entering the review area
+  as a reviewer.
+- **The reporter.** Shown as reliability numbers until
+  `console.case_reveal_reporter`, which needs a written reason and is
+  audit-logged. A `false_report` decision logs the reveal it implies.
+- **Message transcripts.** Text only, the reported message plus 5 before it, and
+  10 more per reasoned request. The other party is anonymized and carries no
+  message id.
+- **Search.** `console.user_search` matches content ids only for content a case
+  is about. A transcript therefore cannot be turned into an identity without the
+  logged reveal.
+- **The user page** (`console.user_get`) shows numbers, never follower,
+  membership or content lists (invariant #5 holds for staff). It lists only the
+  cases where the user is the subject.
+
+#### Penalties in the app's write paths (ADR 0023)
+
+`visibility.account_write_allowed(action)` is the one SQL statement of
+`accountWriteAllowed`:
+
+| Account | Blocked actions |
+|---|---|
+| banned | everything except `appeal` |
+| any other non-`active` status | everything (fail closed) |
+| suspended (`suspended_until > now()`) | `post`, `comment`, `message`, `message_request`, `profile_edit`, `media_upload`; creating a group or Family Space counts as `post` |
+
+Browsing, likes, saves, follows, reports, joining groups, accepting Family Space
+invites and unsending a message stay allowed while suspended (§10 q5).
+
+The guards that enforce it:
+
+- **Restrictive policies.** Every client-writable table has restrictive
+  `<table>_account_insert` / `_update` / `_delete` policies, ANDed with the
+  existing permissive ones. `storage.objects` insert has one too.
+- **Update triggers.** BEFORE UPDATE triggers raise
+  `account restricted: <action>` (42501), so a blocked update is never a silent
+  no-op.
+- **Column checks:**
+  - `profiles_account_guard`: display name, bio and avatar are `profile_edit`;
+    account state is never client-writable; an avatar must be the owner's own
+    media;
+  - `messages_text_guard`: text edits are `message`;
+  - `removed_at_guard`: `removed_at` and `deleted_by_owner_at` are server-set.
+- **SECURITY DEFINER writers** re-check the rule: `appeal_classification`,
+  `appeal_penalty`.
+
+#### Removed, banned and kept content in the read paths
+
+| State | Hidden from | Mechanism |
+|---|---|---|
+| author `banned` | everyone, the author included: profile, posts, comments, messages, message requests; restored when the ban is overturned | `visibility.is_banned` inside `post_visible`, `comment_visible`, `message_visible`, `message_request_visible`; `profiles_select`; the banned caller fails `viewer_reads_app` and reads only `my_account_restriction()` |
+| suspended author | nobody: their content stays visible | n/a |
+| `removed_at` (an admin removed the text) | everyone, the author included | the same predicates |
+| `deleted_by_owner_at` (kept under a legal hold) | everyone, the author included | the same predicates |
+| media `removed` | everyone else sees no row; the uploader sees the row with no path ("the media was removed", `resolveUploaderMediaState`) | `media_select`, `media_url_permitted` (the uploader carve-out excludes `removed`), `isMediaRowVisible` |
+| media `detached_at` | everyone, the uploader included | `media_items_attached` |
+| media whose parent was removed or kept | everyone, the uploader included | `media_items_parent_live` (mirror of `parentGone`) |
+| banned users in counts | not counted while banned; counts answer app readers only | `follower_count` and the other counts |
+
 ## 5. Defaults vs. rules — why the distinction is load-bearing
 
 From the master spec's legal framing (§3.6): a default is legally and

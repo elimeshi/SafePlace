@@ -1,23 +1,125 @@
 # apps/moderation-console
 
-The staff console (Phase 8, ADR 0021): a `/review` area where the hired team
-classifies media, and an `/admin` area where admins judge people. One Vite +
-React DOM SPA, RTL Hebrew, desktop-first (1440x900, usable down to 1280).
+The staff console (Phase 8, ADR 0021). It has two areas:
+- `/review`, where the hired team classifies media;
+- `/admin`, where admins judge people.
 
-- Run: `pnpm console` from the repo root. Needs `VITE_SUPABASE_URL`,
-  `VITE_SUPABASE_ANON_KEY` and `VITE_REVIEW_MEDIA_URL` (the pipeline worker
-  that serves `/review/media?ticket=`) in `apps/moderation-console/.env.local`.
-- Dev fixtures (no backend): `?fixture=login|mfa|mfaEnroll|deactivated|reviewer|admin|adminInReview`,
-  e.g. `http://localhost:5180/admin/cases?fixture=reviewer` shows "no access".
-  Review lab screens use their lab name: `/review?fixture=rQueue|rQueueEmpty|rLoading|rAsAdmin`,
-  `/review/task/t4?fixture=rTask|rTaskRevealed|rTaskGraphic|rTaskMulti|rProhibited|rSkip|rFeedback|rLockExpired|rError`,
-  `/review/history?fixture=rHistory`, `/admin/enter-review?fixture=aEnterReview`. Fixture media is
-  the lab's abstract placeholder, never a photo.
-- Styles: `src/theme/console.css` is the locked lab's CSS
-  (`docs/design/phase-8-admin/admin-lab.html`). `src/theme/tokens.css` is
-  generated from `@safeplace/design-tokens` by `pnpm tokens`; a test fails
-  when it is stale.
-- Copy: `src/copy/*.ts` (ADR 0007). No Hebrew literals in components.
-- Data: screens use the interfaces in `src/api/`. Staff reach data only
-  through `console.*` RPCs, which re-check role, active and aal2 in SQL; the
-  route guards here are defence in depth.
+It is one Vite + React DOM SPA, RTL Hebrew, desktop-first (1440x900, usable down
+to 1280).
+
+How staff access works (role, aal2, audit, what each role may see) is in
+`docs/architecture/visibility-model.md` §4b. The review and case workflow is in
+`docs/architecture/moderation-pipeline.md` §4–7a.
+
+## Run
+
+```bash
+pnpm console          # from the repo root; Vite on http://localhost:5180
+```
+
+Put these in `apps/moderation-console/.env.local`:
+
+| Variable | Value |
+|---|---|
+| `VITE_SUPABASE_URL` | the Supabase API URL (local: `supabase status`) |
+| `VITE_SUPABASE_ANON_KEY` | the anon key |
+| `VITE_REVIEW_MEDIA_URL` | base URL of the moderation-pipeline deployment that serves `GET /review/media?ticket=` (no trailing path) |
+
+The media proxy is the pipeline's fetch handler (`createHandlerFromEnv` in
+`services/moderation-pipeline/src/handler.ts`). The local `pnpm dev` there only
+drains the queue once, so locally images load only against a deployed handler,
+or with fixtures.
+
+## Dev fixtures (no backend)
+
+In dev builds, `?fixture=<name>` swaps both APIs for fakes. Fixture media is the
+lab's abstract placeholder, never a photo.
+
+- **Session:** `login`, `mfa`, `mfaEnroll`, `deactivated`, `reviewer`, `admin`,
+  `adminInReview`. For example, `http://localhost:5180/admin/cases?fixture=reviewer`
+  shows "no access".
+- **Review screens** use their lab names:
+  - `/review?fixture=rQueue|rQueueEmpty|rLoading|rAsAdmin`;
+  - `/review/task/t4?fixture=rTask|rTaskRevealed|rTaskGraphic|rTaskMulti|rProhibited|rSkip|rFeedback|rLockExpired|rError`;
+  - `/review/history?fixture=rHistory`;
+  - `/admin/enter-review?fixture=aEnterReview`.
+
+## Structure
+
+- `src/App.tsx`: the routes and the role guard. A reviewer on `/admin/*` gets
+  "no access", and the server refuses anyway.
+  - `/admin` redirects to the cases in 8a.
+  - The admin case, user and audit screens are Task 14. Until then they are
+    placeholders; their RPCs (`console.case_*`, `user_*`, `audit_list`) exist.
+- `src/api/`: the interfaces the screens use (`session.ts`, `review.ts`), each
+  with a Supabase implementation over `supabase.schema('console').rpc(...)`.
+  Staff reach data only through `console.*` RPCs, which re-check role, active and
+  aal2 in SQL. The route guards here are defence in depth.
+- `src/auth/`: the sign-in state machine (password → TOTP enroll or verify →
+  aal2), probed through `console.me()`.
+- `src/pages/`: the auth screens and the review area (queue, task, history,
+  enter-review).
+- `src/components/`: Button, Field, Dialog, Table, Tabs, Pill, LevelPicker,
+  MediaFrame, Shell, Empty, Icon.
+- `src/copy/*.ts`: all copy (ADR 0007). No Hebrew literals in components.
+- `src/theme/`:
+  - `console.css` is the locked lab's CSS
+    (`docs/design/phase-8-admin/admin-lab.html`);
+  - `tokens.css` is generated from `@safeplace/design-tokens` by
+    `pnpm --filter @safeplace/moderation-console tokens`. A test fails when it
+    is stale.
+- `src/dev/`: fixtures, loaded only in dev builds.
+
+### Media in the browser
+
+- The task screen asks `console.review_media_ticket` for a 60-second ticket and
+  loads `${VITE_REVIEW_MEDIA_URL}/review/media?ticket=…`. It never sees a
+  storage path or a signed URL.
+- Images render blurred and grayscale until revealed. Reveal and colour are
+  logged through `console.review_log_reveal`.
+- `draggable=false`, the context menu is blocked, and nothing is stored.
+- The blur is wellbeing; the claim is the access control.
+
+## Staff accounts
+
+Staff are dedicated auth accounts (`app_metadata.staff = true`, no app profile)
+with TOTP. The first account is bootstrapped with the service role:
+
+```bash
+SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... \
+  pnpm --filter @safeplace/moderation-pipeline bootstrap-staff <email> <reviewer|admin|senior_admin> [display name]
+```
+
+- The script creates or reuses the auth user and writes `staff.members` through
+  `moderation.staff_upsert_member`, which refuses app accounts and leaves an
+  existing member untouched.
+- It prints a one-time invite link. Pass it on privately.
+- **Known gap:** the console has no accept-invite or set-password screen. Its
+  Supabase client does not read sessions from the URL. Until that screen
+  exists, set the account's password with the service role (for example
+  `auth.admin.updateUserById(id, { password })`) and pass it on privately.
+- On first sign-in the console asks the user to enroll TOTP.
+- Later invites are the 8b `POST /staff/invite` handler.
+
+SLA pause windows (Shabbat and Yom Tov, next 12 months) are seeded the same way
+with `pnpm --filter @safeplace/moderation-pipeline seed-sla-pauses`.
+
+## Hosted setup (Eli's steps)
+
+1. **Apply the migrations.** Apply `supabase/migrations/20261122*` to the hosted
+   project, with Eli's approval.
+2. **Expose the schemas.** Dashboard → API settings → Exposed schemas:
+   - add `console`;
+   - add `moderation` too if it is not exposed yet: the pipeline, the media
+     proxy and the scripts call it with the service role;
+   - `staff` must stay unexposed.
+
+   Locally, `supabase/config.toml` `api.schemas` already lists both.
+3. **Set the worker env.** On the moderation-pipeline deployment, set
+   `REVIEW_CONSOLE_ORIGIN` to the console's origin, the only origin granted CORS
+   on `/review/media`.
+4. **Bootstrap the first account.** Run `bootstrap-staff <eli's email>
+   senior_admin` and `seed-sla-pauses` against hosted.
+
+The console's own static deploy is part of production plumbing. In 8a it runs
+locally.
