@@ -321,6 +321,4 @@ textarea.c-input{resize:vertical}
 .c-seg[aria-disabled] span{cursor:default}
 .c-btn.holding{opacity:.7}
 .c-scrim.light{background:rgba(16,26,58,.25)}
-/* The dialog box takes focus on open so Tab starts inside it; the ring belongs on its controls. */
-.desk .c-dialog:focus-visible{outline:none}
 .c-dialog h2 .ic.ok{background:var(--c-success-soft);color:var(--c-success)}

@@ -223,7 +223,8 @@ describe("tasks grouped by parent content", () => {
     // reviewer2 lets go of image 3: the holder sees it claimable and picks it up by re-claiming.
     await db.raw.query(`update moderation.review_queue set claimed_by = null, claimed_until = null where id = $1`, [third.task]);
     const state3 = () => one(STAFF.reviewer, `select console.review_get($1)->'siblings'->2->>'state'`, [second.task]);
-    expect(await state3()).toBe("claimable");
+    expect(await one(STAFF.reviewer, `select console.review_get($1)->'siblings'->2`, [second.task]))
+      .toEqual({ taskId: third.task, mediaId: third.media, position: 3, state: "claimable" });
     await run(STAFF.reviewer, `select console.review_claim($1)`, [second.task]);
     expect(await state3()).toBe("mine");
     await run(STAFF.reviewer, `select console.review_release($1)`, [second.task]);
