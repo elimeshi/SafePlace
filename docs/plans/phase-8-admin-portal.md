@@ -841,3 +841,29 @@ engineering.
   - Groups, Family Spaces, gender change and account deletion stay later.
   - Production plumbing becomes its own short non-design step before the pilot.
 - `phase-8-admin` docs fast-forwarded into `main` with Eli's approval.
+
+### 2026-11-28 — 8a in progress (resume point)
+
+Execution follows `docs/plans/phase-8a-tasks.md` with subagent-driven development: one
+implementer per task, then review.
+
+**Done and pushed:**
+
+| Task | Commit(s) | Result |
+|---|---|---|
+| 0 | `659d17b` | ADRs 0020–0025; legal #29–32; backlog |
+| 1–2 | `59825ec`, `de99611` | visibility-policy (167 tests) |
+| 3–5 | `caf9e6f`, `e1b1615`, `b369153`, `df108b9` | staff identity, enforcement, follow-ups |
+| 6 | `b65d68a` | moderation tables, routing v2, SLA with pauses, audit log, purges |
+
+**Tests:** db-testing 648; the whole workspace is green.
+
+**Security review of tasks 3–5:** 1 high, 6 medium, 7 low. No escalation to staff, and
+no user can clear their own penalty. All findings are queued as **Task 6b** in the task
+plan, together with Task 6's two concerns. Do 6b next, then Tasks 7–16.
+
+**Claude's calls to confirm with Eli in the final report:**
+- a banned sender's messages are hidden;
+- a suspended user cannot *create* a group or Family Space;
+- conduct cases keep a text snapshot of deleted content during the hold;
+- a `dangerous_content` report on a user goes to the urgent lane.

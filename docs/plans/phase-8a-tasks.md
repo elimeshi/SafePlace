@@ -250,6 +250,81 @@ Contents (phase plan §4.3):
 
 - [ ] FAIL → migration → PASS → commit `feat(db): moderation console tables, routing v2, SLA`.
 
+### Task 6b: hardening migration `20261122100350_enforcement_hardening.sql` (from the security review, 2026-11-28)
+
+Write a TDD test for each item. One commit:
+`fix(db): enforcement hardening from security review`.
+
+1. **(H1) Removed-media bytes must not be deletable by users.**
+   - A `before delete` trigger on `media_items`, for client roles
+     (`current_user in ('authenticated','anon')`): raise when
+     `old.classification = 'removed'` or an active legal hold covers it. The trigger
+     fires on a cascade from a post or comment delete too, so deleting such a post
+     fails during the hold.
+   - `queue_orphaned_objects` skips `old.classification = 'removed'` unless
+     `moderation.purge_removed_media` is running (transaction-local flag, like
+     `moderation.purging`).
+2. **(M1)** Messages: an update maps to `message` (a suspended user can't edit message
+   text). Add the parity row.
+3. **(M2) A banned user's session reads nothing.**
+   - Add a `viewer_banned()` short-circuit to `post_visible`, `comment_visible`,
+     `media_select` / `media_url_permitted` (the uploader branch included), the
+     conversations, messages and message_requests select policies, and
+     `profiles_select` (already done).
+   - TS: `Viewer` gains `banned: boolean`. `canViewPost`, `canViewComment`,
+     `canViewMedia`, `isMediaRowVisible` and `canViewProfilePhoto` return false when
+     `viewer.banned`. Unit tests plus parity.
+4. **(M3) A staff JWT reads no app content.** App read predicates (post, comment,
+   media, profiles, messages, follows, likes, saves, groups, family spaces) require
+   that the caller has a profile and `not visibility.is_staff()`. Staff read only
+   through `console.*`. Add a parity row: a staff caller sees zero rows everywhere.
+4b. **(M4) Messages:**
+   - `removed_at` hides a message from both parties;
+   - a banned sender's messages and message requests are hidden (Claude's call,
+     consistent with "ban = gone"; flag to Eli).
+5. **(M5) Re-uploaded removed bytes.**
+   - `find_resolved_by_hash` also returns `removed` sources.
+   - The worker copies `removed` onto the new row (provider dedupe, `copy:<id>`), with
+     a `media_decisions` row `propagated_from` the source decision. No conduct case
+     (fork 19).
+   - Touches `services/moderation-pipeline` (the dedupe step) and its tests.
+6. **(M6)** The client insert of `media_items` requires `blurred_storage_path is null`.
+   Only the pipeline sets it.
+7. **(L1)** `appeal_classification`:
+   - revoke from public and anon; re-check `account_write_allowed('appeal')`;
+   - a banned user may appeal only `removed` media;
+   - accept `removed`, which goes to a reviewer other than the decider. Its lane comes
+     from the trigger.
+8. **(L2) Grants:**
+   - `follower_count`, `following_count`, `group_member_count`, `avatar_permitted`
+     and the 0002 helpers: revoke from public and anon, grant to authenticated and
+     service_role;
+   - `visibility.is_banned`: revoke from authenticated.
+9. **(L3)**
+   - `staff.require` becomes VOLATILE; console functions call it with `perform` first.
+   - `alter default privileges in schema staff revoke execute on functions from public`.
+10. **(L4) Unknown account statuses fail closed.** In `account_write_allowed`, a
+    status not in ('active','banned') → false for all actions. TS `AccountState.status`
+    gains `"inactive"` (every other DB status maps to it), with all writes false.
+    Parity.
+11. **(L5) A suspended user cannot create a group or Family Space**: insert maps to
+    `post`. Joining and accepting invites stay `interaction` (§10 q5). Claude's call;
+    flag to Eli.
+12. **(L6)** `profiles_account_guard`: `avatar_media_id` must reference a media row
+    whose `uploader_id` is the profile owner (or be null).
+13. **(L7)** Penalized users can't see staff ids. Column privileges on
+    `moderation_actions` for `authenticated`: every column except
+    `decided_by_moderator_id` and `appeal_decided_by_moderator_id`.
+14. **(Task 6 concern 1)** A `dangerous_content` report against a user goes to lane
+    `urgent` (§3.6 wins over the §3.5 table row).
+15. **(Task 6 concern 2)** A conduct case survives deletion of its content.
+    - The content FKs on `conduct_cases` become `on delete set null`.
+    - A new column `content_snapshot jsonb` (text, author id, kind, created_at; no
+      media) is filled at case creation.
+    - It is purged with the case after `removed_media_hold_days` once resolved, or
+      kept under a legal hold.
+    - Note the snapshot retention on legal #29.
+
 ### Task 7: migration `20261122100400_console_review_api.sql`
 
 Contents (phase plan §4.2, review block):
