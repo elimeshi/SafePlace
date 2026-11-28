@@ -7,8 +7,11 @@
 -- H1  Removed media is evidence kept for removed_media_hold_days (fork 22), and
 --     a legal hold freezes deletion. A client could delete the row (or the post
 --     carrying it) and the orphan queue would then delete the bytes. Now a
---     client request cannot delete a removed or held media row, nor its storage
---     object, and only purge_removed_media queues removed bytes for deletion.
+--     removed or held media row is deleted only inside purge_removed_media, by
+--     any role, and its storage object not by its owner. Deleting the parent
+--     post, comment or message still works: the row is detached first (parent
+--     FK null, detached_at set), hidden from the app, and the purge later
+--     deletes row and bytes together, so bytes are never orphaned nor early.
 -- M1  A suspended user could still edit message text.
 -- U   A blocked client UPDATE matched zero rows silently; it now raises
 --     (coordinator request from the mobile track).
@@ -26,6 +29,8 @@
 -- L2  Count and 0002 helper functions kept the default PUBLIC execute; any
 --     signed-in user could probe visibility.is_banned for any id.
 -- L3  staff.require was STABLE (a call whose result is unused may be skipped).
+--     Every new staff / console function must revoke PUBLIC explicitly: a
+--     per-schema default privilege cannot take back the global PUBLIC grant.
 -- L4  Statuses other than active/banned (frozen, pending_deletion, deleted, the
 --     unused suspended) were treated as active by account_write_allowed.
 -- L5  A suspended user could create a group or a Family Space (Claude's call:
@@ -53,20 +58,78 @@ create function moderation.media_held(m public.media_items)
   );
 $$;
 
--- A client request is told by its JWT role, not current_user: an FK cascade
--- (deleting the post or comment that carries the media) runs as the table
--- owner, so current_user is not the caller's role there. Console RPCs carry a
--- staff JWT and are refused too; only the service role and the purge delete.
+-- Only inside purge_removed_media (its transaction-local flag), for every
+-- role. A client JWT is refused even with the flag: any role can set a custom
+-- setting, and authenticated holds DELETE on media_items (media_delete_own).
+-- The JWT role, not current_user, tells a client: an FK cascade runs as the
+-- table owner.
 create function moderation.guard_media_delete()
   returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  if auth.jwt() ->> 'role' in ('authenticated', 'anon')
-     and (old.classification = 'removed' or moderation.media_held(old)) then
+  if (old.classification = 'removed' or moderation.media_held(old))
+     and (auth.jwt() ->> 'role' in ('authenticated', 'anon')
+          or coalesce(current_setting('moderation.purge_removed_media', true), '') <> 'on') then
     raise exception 'media is retained by moderation' using errcode = '42501';
   end if;
   return old;
 end;
 $$;
+
+-- Detaching: a retained row loses its parent so the parent can go. Parentless
+-- is legal only for a detached row; clients cannot reach that state (no
+-- client UPDATE policy on media_items; the insert policy requires an owned
+-- parent).
+alter table public.media_items add column detached_at timestamptz;
+alter table public.media_items drop constraint media_exactly_one_parent;
+alter table public.media_items add constraint media_exactly_one_parent check (
+  num_nonnulls(post_id, comment_id, message_id, profile_id) = case when detached_at is null then 1 else 0 end
+);
+
+-- BEFORE DELETE on the parent, so the FK cascade that follows finds nothing.
+-- Fires on cascades too (a post's comments) and for the draft-cleanup cron.
+-- media_decisions, legal_holds, classification appeals and review tasks keep
+-- pointing at the row by id. Avatars (profile_id) are not detached: a profile
+-- is deleted only with its account, which also cascades by uploader_id.
+create function moderation.detach_retained_media()
+  returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update public.media_items m
+     set post_id = null, comment_id = null, message_id = null, detached_at = now()
+   where case tg_table_name
+           when 'posts' then m.post_id
+           when 'comments' then m.comment_id
+           else m.message_id
+         end = old.id
+     and (m.classification = 'removed' or moderation.media_held(m));
+  return old;
+end;
+$$;
+
+create trigger posts_detach_retained_media before delete on public.posts
+  for each row execute function moderation.detach_retained_media();
+create trigger comments_detach_retained_media before delete on public.comments
+  for each row execute function moderation.detach_retained_media();
+create trigger messages_detach_retained_media before delete on public.messages
+  for each row execute function moderation.detach_retained_media();
+
+-- A detached row has no place in the app, its uploader included (every read
+-- path goes through media_items RLS: the views are security_invoker, and the
+-- storage SELECT policy reads media_items_visible). Console RPCs read by id.
+create policy media_items_attached on public.media_items as restrictive for select to authenticated
+  using (detached_at is null);
+
+-- Review tasks follow their media, not the parent: a removal appeal on
+-- detached media must survive the post. A task's media row still cascades it.
+alter table moderation.review_queue
+  drop constraint review_queue_post_id_fkey,
+  drop constraint review_queue_comment_id_fkey,
+  drop constraint review_queue_message_id_fkey,
+  add constraint review_queue_post_id_fkey
+    foreign key (post_id) references public.posts (id) on delete set null,
+  add constraint review_queue_comment_id_fkey
+    foreign key (comment_id) references public.comments (id) on delete set null,
+  add constraint review_queue_message_id_fkey
+    foreign key (message_id) references public.messages (id) on delete set null;
 
 create trigger media_items_guard_delete
   before delete on public.media_items
@@ -88,29 +151,10 @@ $$;
 create policy media_objects_retained on storage.objects as restrictive for delete to authenticated
   using (not visibility.media_object_frozen(name));
 
--- 20261021100000_audit_fixes.sql body, plus: removed bytes are queued only by
--- the purge, after the hold. Any other delete of a removed row keeps them.
-create or replace function moderation.queue_orphaned_objects() returns trigger
-  language plpgsql security definer set search_path = '' as $$
-begin
-  if old.classification = 'removed'
-     and coalesce(current_setting('moderation.purge_removed_media', true), '') <> 'on' then
-    return old;
-  end if;
-  insert into moderation.orphaned_objects (storage_path)
-  select p from unnest(array[old.storage_path, old.blurred_storage_path]) as p
-  where p is not null
-    and not exists (
-      select 1 from public.media_items m
-      where m.id <> old.id and (m.storage_path = p or m.blurred_storage_path = p)
-    )
-  on conflict do nothing;
-  return old;
-end;
-$$;
-
--- 20261122100300_moderation_console.sql body, plus the queue flag (transaction
--- local, like moderation.purging) and the case snapshots (section C).
+-- 20261122100300_moderation_console.sql body, plus: the delete flag
+-- (transaction local, like moderation.purging), detached rows whose hold was
+-- released (they would otherwise stay forever), and the case snapshots
+-- (section C). The orphan queue is unchanged: this delete queues the bytes.
 create or replace function moderation.purge_removed_media()
   returns integer language plpgsql set search_path = '' as $$
 declare
@@ -119,12 +163,15 @@ declare
 begin
   perform set_config('moderation.purge_removed_media', 'on', true);
   delete from public.media_items m
-   where m.classification = 'removed'
-     and coalesce(
-           (select max(d.created_at) from moderation.media_decisions d where d.media_item_id = m.id),
-           m.classified_at
-         ) < now() - make_interval(days => v_days)
-     and not moderation.media_held(m);
+   where not moderation.media_held(m)
+     and (
+       (m.classification = 'removed'
+        and coalesce(
+              (select max(d.created_at) from moderation.media_decisions d where d.media_item_id = m.id),
+              m.classified_at
+            ) < now() - make_interval(days => v_days))
+       or (m.detached_at is not null and m.classification <> 'removed')
+     );
   get diagnostics v_deleted = row_count;
   perform set_config('moderation.purge_removed_media', 'off', true);
 
@@ -694,6 +741,7 @@ revoke all on function public.account_update_guard() from public, anon;
 revoke all on function
   moderation.media_held(public.media_items),
   moderation.guard_media_delete(),
+  moderation.detach_retained_media(),
   moderation.fill_content_snapshot()
   from public, anon, authenticated;
 -- purge_removed_media runs as the service role (not SECURITY DEFINER).

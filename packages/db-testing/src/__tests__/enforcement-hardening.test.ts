@@ -21,7 +21,7 @@ const FROZEN_POST = hx("6b4");
 const M = {
   plain: hx("6c1"),
   removed: hx("6c2"),
-  svc: hx("6c3"), // removed, deleted by the service role
+  svc: hx("6c3"), // removed; no delete outside the purge
   held: hx("6c4"),
   bannedRemoved: hx("6c5"),
   bannedWomen: hx("6c6"),
@@ -91,24 +91,90 @@ describe("H1: removed or held media cannot be deleted by a client", () => {
     expect((await raw(`select 1 from storage.objects where name = any($1)`, [names])).rows).toHaveLength(2);
   });
 
-  const refused: [string, string, string][] = [
-    ["the removed media row", `delete from public.media_items where id = $1`, M.removed],
-    ["the post carrying removed media (cascade)", `delete from public.posts where id = $1`, POST],
-    ["media under a legal hold on its post", `delete from public.media_items where id = $1`, M.held],
+  const del = (sql: string, id: string) => (q: Querier) => q.query(sql, [id]);
+  const outsidePurge: [string, () => Promise<unknown>][] = [
+    ["a client", () => db.asUser(author, del(`delete from public.media_items where id = $1`, M.removed))],
+    [
+      "a client that sets the purge flag",
+      () =>
+        db.asUser(author, async (q) => {
+          await q.query(`select set_config('moderation.purge_removed_media', 'on', true)`);
+          return q.query(`delete from public.media_items where id = $1`, [M.removed]);
+        }),
+    ],
+    ["a client, held media", () => db.asUser(author, del(`delete from public.media_items where id = $1`, M.held))],
+    ["the service role", () => db.asService(del(`delete from public.media_items where id = $1`, M.svc))],
+    ["the owner (cron)", () => raw(`delete from public.media_items where id = $1`, [M.svc])],
   ];
-  for (const [label, sql, id] of refused) {
-    it(`refuses ${label}`, async () => {
-      await expect(as(author, sql, [id])).rejects.toThrow(/retained by moderation/);
+  for (const [label, run] of outsidePurge) {
+    it(`outside the purge, ${label} cannot delete a retained row`, async () => {
+      await expect(run()).rejects.toThrow(/retained by moderation/);
     });
   }
 
-  it("a plain row is deletable and queued; a service-role delete of a removed row keeps its bytes", async () => {
+  it("a plain row is deletable and queues its bytes", async () => {
     await as(author, `delete from public.media_items where id = $1`, [M.plain]);
-    await db.asService((q) => q.query(`delete from public.media_items where id = $1`, [M.svc]));
-    const { rows } = await raw(`select storage_path from moderation.orphaned_objects where storage_path = any($1)`, [
-      [`${author}/${M.plain}`, `${author}/${M.svc}`],
-    ]);
-    expect(rows).toEqual([{ storage_path: `${author}/${M.plain}` }]);
+    expect((await raw(`select 1 from moderation.orphaned_objects where storage_path = $1`, [`${author}/${M.plain}`])).rows).toHaveLength(1);
+  });
+});
+
+describe("H1: deleting the parent detaches retained media; the purge deletes it later", () => {
+  // Each scenario gets its own parent and media, so none depends on another's order.
+  const P = { post: hx("6a1"), comment: hx("6a2"), draft: hx("6a3"), held: hx("6a4"), commentPost: hx("6a5") };
+  const R = { post: hx("6a6"), comment: hx("6a7"), draft: hx("6a8"), held: hx("6a9") };
+  const path = (id: string) => `${author}/${id}`;
+
+  beforeAll(async () => {
+    await insertPublicPost(db.raw, P.post, author, "p");
+    await insertPublicPost(db.raw, P.commentPost, author, "p");
+    await insertPublicPost(db.raw, P.held, author, "p");
+    await raw(`insert into public.comments (id, post_id, author_id, text) values ($1, $2, $3, 'c')`, [P.comment, P.commentPost, author]);
+    await raw(`insert into public.posts (id, author_id, text, status, created_at) values ($1, $2, 'd', 'draft', now() - interval '2 days')`, [P.draft, author]);
+    await addMedia(R.post, P.post, author, "removed");
+    await addMedia(R.draft, P.draft, author, "removed");
+    await addMedia(R.held, P.held, author, "general");
+    await raw(
+      `insert into public.media_items (id, comment_id, uploader_id, storage_path, classification, classified_at) values ($1, $2, $3, $4, 'removed', now())`,
+      [R.comment, P.comment, author, path(R.comment)]
+    );
+    await raw(`insert into moderation.legal_holds (media_item_id, reason, set_by) values ($1, 'minors', $2)`, [R.held, STAFF.admin]);
+  });
+
+  const cases: [string, string, string, () => Promise<unknown>][] = [
+    ["a user deletes their post with removed media", "posts", R.post, () => as(author, `delete from public.posts where id = $1`, [P.post])],
+    ["a user deletes their comment with removed media", "comments", R.comment, () => as(author, `delete from public.comments where id = $1`, [P.comment])],
+    ["the draft cleanup deletes a draft with removed media", "posts", R.draft, () => db.asService((q) => q.query(`select public.purge_abandoned_drafts()`))],
+    ["a user deletes their post with held media", "posts", R.held, () => as(author, `delete from public.posts where id = $1`, [P.held])],
+  ];
+  for (const [label, table, media, run] of cases) {
+    it(label, async () => {
+      const parent = Object.entries(R).find(([, v]) => v === media)![0] as keyof typeof P;
+      await run();
+      expect((await raw(`select 1 from public.${table} where id = $1`, [P[parent]])).rows, "parent gone").toHaveLength(0);
+      const { rows } = await raw(
+        `select num_nonnulls(post_id, comment_id, message_id, profile_id) as parents, detached_at is not null as detached, uploader_id
+           from public.media_items where id = $1`,
+        [media]
+      );
+      expect(rows).toEqual([{ parents: 0, detached: true, uploader_id: author }]);
+      expect((await raw(`select 1 from moderation.orphaned_objects where storage_path = $1`, [path(media)])).rows, "bytes kept").toHaveLength(0);
+      for (const rel of ["media_items", "media_items_visible"]) {
+        expect((await as(author, `select 1 from public.${rel} where id = $1`, [media])).rows, `${rel} hides it`).toHaveLength(0);
+      }
+    });
+  }
+
+  it("the purge deletes detached rows once due (row and bytes together), never while held", async () => {
+    await raw(`update public.media_items set classified_at = now() - interval '100 days' where id = $1`, [R.post]);
+    const purge = () => db.asService((q) => q.query(`select moderation.purge_removed_media()`));
+    await purge();
+    const left = async () => new Set((await raw(`select id from public.media_items where id = any($1)`, [[R.post, R.held]])).rows.map((r) => (r as { id: string }).id));
+    expect(await left()).toEqual(new Set([R.held]));
+    await raw(`update moderation.legal_holds set released_at = now(), released_by = $2 where media_item_id = $1`, [R.held, STAFF.senior]);
+    await purge();
+    expect(await left()).toEqual(new Set());
+    const { rows } = await raw(`select 1 from moderation.orphaned_objects where storage_path = any($1)`, [[path(R.post), path(R.held)]]);
+    expect(rows).toHaveLength(2);
   });
 });
 
