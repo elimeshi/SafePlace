@@ -15,7 +15,9 @@ it.each([
   ["42501", "a permanent-ban appeal needs a senior admin", "needs_senior"],
   ["42501", "staff role required", "forbidden"],
   ["22023", "a step below the proposal needs a reason", "needs_reason"],
-  ["22023", "a permanent ban needs the user's display name typed exactly", "invalid"],
+  ["22023", "a permanent ban needs the user's display name typed exactly", "stale"],
+  ["22023", "penalty is above the ladder proposal", "invalid"],
+  ["55P03", "a sibling report is taken by someone else", "stale"],
   ["P0002", "case not found", "not_found"],
   ["55000", "case already resolved", "resolved"],
   ["55P03", "case is taken by someone else", "taken_by_other"],
@@ -30,6 +32,7 @@ const target = (over: Partial<PenaltyTarget> = {}): PenaltyTarget => ({
   proposal: "suspension_24h",
   content: null,
   canRemove: false,
+  ladder: ["warning", "suspension_24h", "suspension_7d", "permanent_ban"],
   ...over,
 });
 const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
@@ -86,10 +89,10 @@ it("minors form needs agency, reference and a date not in the future", () => {
   expect(onConfirm).toHaveBeenCalledWith({ agency: "Police", reported_on: "2026-01-02", reference: "R-1" });
 });
 
-const appealCase = (penalty: "permanent_ban" | "suspension_7d"): AdminCase => ({
+const adminCase = (over: Partial<AdminCase>): AdminCase => ({
   id: "c1",
-  kind: "penalty_appeal",
-  lane: "appeals",
+  kind: "report",
+  lane: "standard",
   status: "in_review",
   created_at: new Date().toISOString(),
   sla_due_at: new Date(Date.now() + 3_600_000).toISOString(),
@@ -110,7 +113,16 @@ const appealCase = (penalty: "permanent_ban" | "suspension_7d"): AdminCase => ({
   prohibited: null,
   pattern: null,
   sibling_reports: [],
-  appeal: {
+  ladder: null,
+  notes: [],
+  appeal: null,
+  ...over,
+});
+const appealCase = (penalty: "permanent_ban" | "suspension_7d"): AdminCase =>
+  adminCase({
+    kind: "penalty_appeal",
+    lane: "appeals",
+    appeal: {
     action_id: "a1",
     penalty_type: penalty,
     rule_key: "physical_threat",
@@ -122,8 +134,11 @@ const appealCase = (penalty: "permanent_ban" | "suspension_7d"): AdminCase => ({
     content_ref: null,
     origin_case_id: null,
     requires_senior: penalty === "permanent_ban",
-  },
-});
+    decided_by_name: null,
+    },
+  });
+const renderCase = (role: "admin" | "senior_admin", admin: ReturnType<typeof fakeAdmin>) =>
+  renderAt("/admin/cases/c1", fakeApi(staff(role)), <Routes><Route path="/admin/cases/:id" element={<CaseRoute />} /></Routes>, undefined, admin);
 
 describe("appeal: a permanent ban needs a senior admin", () => {
   it.each([
@@ -131,11 +146,13 @@ describe("appeal: a permanent ban needs a senior admin", () => {
     ["senior_admin", "permanent_ban", false],
     ["admin", "suspension_7d", false],
   ] as const)("%s on %s is locked: %s", async (role, penalty, locked) => {
-    const admin = fakeAdmin({ get: async () => appealCase(penalty) });
-    renderAt("/admin/cases/c1", fakeApi(staff(role)), <Routes><Route path="/admin/cases/:id" element={<CaseRoute />} /></Routes>, undefined, admin);
+    renderCase(role, fakeAdmin({ get: async () => appealCase(penalty) }));
     await screen.findByText(c.appeal.userAppeal);
     expect(screen.queryByText(c.appeal.senior) !== null).toBe(locked);
     fireEvent.click(screen.getByRole("radio", { name: new RegExp(c.appeal.uphold) }));
-    await waitFor(() => expect(button(c.appeal.save).disabled).toBe(locked));
+    // Locked: no decision button, only "save a note" (lab: the admin may add a note).
+    if (locked) expect(screen.queryByRole("button", { name: c.appeal.save })).toBeNull();
+    else await waitFor(() => expect(button(c.appeal.save).disabled).toBe(false));
+    expect(screen.queryByRole("button", { name: c.appeal.saveNote }) !== null).toBe(locked);
   });
 });

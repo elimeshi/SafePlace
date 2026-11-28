@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-  DEFAULT_LADDER,
   DIRECT_PENALTIES,
   LADDER_RULES,
   type CaseDecision,
@@ -43,6 +42,8 @@ export interface PenaltyTarget {
   content: { kind: TargetKind; created_at: string; media: boolean } | null;
   /** Text content that can still be removed. */
   canRemove: boolean;
+  /** The configured ladder (case_get.ladder). */
+  ladder: readonly LadderStep[];
 }
 
 /**
@@ -71,8 +72,8 @@ export function PenaltyDialog({
   const [directPenalty, setDirectPenalty] = useState<LadderStep | null>(null);
   const [strike, setStrike] = useState(false);
 
-  const proposalAt = DEFAULT_LADDER.indexOf(target.proposal);
-  const lowerSteps = DEFAULT_LADDER.slice(0, Math.max(0, proposalAt));
+  const proposalAt = target.ladder.indexOf(target.proposal);
+  const lowerSteps = target.ladder.slice(0, Math.max(0, proposalAt));
   const allowed: readonly LadderStep[] = isDirect(rule) ? DIRECT_PENALTIES[rule] : [];
   const penalty: LadderStep | null = isDirect(rule)
     ? allowed.length === 1
@@ -150,7 +151,7 @@ export function PenaltyDialog({
                     <>
                       <b style={label}>{p.scale}</b>
                       <div className="c-ladder">
-                        {DEFAULT_LADDER.map((s, i) => (
+                        {target.ladder.map((s, i) => (
                           <span key={s} className={i < proposalAt ? "past" : i === proposalAt ? "next" : undefined}>
                             <b>{c.ladderShort[s]}</b>
                             {i + 1}

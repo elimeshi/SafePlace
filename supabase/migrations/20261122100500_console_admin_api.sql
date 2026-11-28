@@ -68,6 +68,19 @@ create schema if not exists console;
 revoke all on schema console from public;
 grant usage on schema console to authenticated;
 
+-- --- case notes (a plain admin on a ban appeal "may add a note", lab aCaseAppeal) ---
+create table moderation.case_notes (
+  id uuid primary key default gen_random_uuid(),
+  case_id uuid not null references moderation.conduct_cases (id) on delete cascade,
+  author_id uuid not null references auth.users (id),
+  text text not null check (char_length(text) between 1 and 1000),
+  created_at timestamptz not null default now()
+);
+create index idx_case_notes_case on moderation.case_notes (case_id, created_at);
+alter table moderation.case_notes enable row level security;
+revoke all on moderation.case_notes from public, anon, authenticated;
+grant select, insert, update, delete on moderation.case_notes to service_role;
+
 -- --- private helpers (no client role may execute them) ------------------------
 
 -- Severity order of the ladder penalties; content_removed is not on it (null).
@@ -181,6 +194,31 @@ create function moderation.case_content(c moderation.conduct_cases)
     (c.content_snapshot - 'author_id')
       || jsonb_build_object('id', null, 'removed', false, 'deleted', true, 'deleted_by_owner', false)
   );
+$$;
+
+-- A staff member's display name (holder, decider, reviewer, actor). Staff
+-- names are shown to admins; app users' names come from profiles.
+create function moderation.staff_name(u uuid)
+  returns text language sql stable set search_path = '' as $$
+  select m.display_name from staff.members m where m.user_id = u;
+$$;
+
+-- Where the case's post or comment lives, as the lab's header shows it:
+-- the post's first audience (pick order), the group's name, and for a comment
+-- the post author's name. A family space is never named (only its audience
+-- kind). Null for messages, users and snapshots.
+create function moderation.case_context(c moderation.conduct_cases)
+  returns jsonb language sql stable set search_path = '' as $$
+  select jsonb_build_object(
+           'audience', au.kind,
+           'group_name', g.name,
+           'post_author_name', case when c.comment_id is not null then a.display_name end)
+    from public.posts p
+    left join lateral (select x.kind, x.group_id from public.post_audiences x
+                        where x.post_id = p.id order by x.position, x.created_at limit 1) au on true
+    left join public.groups g on au.kind = 'group' and g.id = au.group_id
+    left join public.profiles a on a.id = p.author_id
+   where p.id = coalesce(c.post_id, (select x.post_id from public.comments x where x.id = c.comment_id));
 $$;
 
 -- What a report is about, for grouping sibling reports: the content, or the
@@ -327,6 +365,8 @@ revoke all on function
   moderation.record_action(uuid, uuid, text, public.moderation_penalty_type, timestamptz, jsonb, text, timestamptz, public.appeal_status),
   moderation.void_action(uuid, uuid, boolean),
   moderation.case_content(moderation.conduct_cases),
+  moderation.staff_name(uuid),
+  moderation.case_context(moderation.conduct_cases),
   moderation.case_target(moderation.conduct_cases),
   moderation.case_target_kind(moderation.conduct_cases),
   moderation.case_media(moderation.conduct_cases),
@@ -340,7 +380,7 @@ revoke all on function
 
 -- --- cases: list, take, release --------------------------------------------------
 -- Open cases urgent first, then by deadline (§10 q7); resolved ones newest
--- first. No text and no media in the list.
+-- first. No media in the list; text only as an 80-character excerpt.
 create function console.cases_list(
   p_kind moderation.case_kind default null,
   p_lane moderation.lane default null,
@@ -352,7 +392,8 @@ create function console.cases_list(
   created_at timestamptz, sla_due_at timestamptz, resolved_at timestamptz, resolution text,
   subject_user_id uuid, subject_name text, target_kind text, report_category text, rule_key text,
   appeal_penalty public.moderation_penalty_type, media_count integer,
-  taken boolean, taken_by_me boolean, taken_until timestamptz
+  taken boolean, taken_by_me boolean, taken_until timestamptz,
+  excerpt text, audience text, sibling_count integer, taken_by_name text, prohibited_group text
 ) language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_column
 begin
@@ -370,7 +411,14 @@ begin
          a.penalty_type,
          (select count(*)::int from moderation.case_media(c)),
          coalesce(c.taken_until > now(), false), coalesce(c.taken_by = auth.uid() and c.taken_until > now(), false),
-         case when c.taken_until > now() then c.taken_until end
+         case when c.taken_until > now() then c.taken_until end,
+         left(nullif(moderation.case_content(c) ->> 'text', ''), 80),
+         moderation.case_context(c) ->> 'audience',
+         (select count(*)::int from moderation.conduct_cases o
+           where o.id <> c.id and o.kind = 'report' and o.status <> 'resolved'
+             and moderation.case_target(o) = moderation.case_target(c)),
+         case when c.taken_until > now() then moderation.staff_name(c.taken_by) end,
+         (select d.prohibited_group from moderation.media_decisions d where d.id = c.media_decision_id)
     from moderation.conduct_cases c
     left join public.profiles p on p.id = c.subject_user_id
     left join public.moderation_actions a on a.id = c.appeal_action_id
@@ -427,7 +475,8 @@ $$;
 -- --- case view ----------------------------------------------------------------------
 -- adminCaseView plus what the screens need: report data, the prohibited
 -- verdict, the appealed action, sibling open reports on the same target (§10
--- q1) and the subject's history summary.
+-- q1), the subject's history summary (numbers and the last 3 decisions,
+-- never lists of people), the configured ladder and the case notes.
 create function console.case_get(p_case_id uuid)
   returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -457,10 +506,38 @@ begin
                   'ladder_proposal', moderation.ladder_proposal(p.id),
                   'actions_total', (select count(*)::int from public.moderation_actions a where a.target_user_id = p.id),
                   'open_cases', (select count(*)::int from moderation.conduct_cases o
-                                  where o.subject_user_id = p.id and o.status <> 'resolved'))
+                                  where o.subject_user_id = p.id and o.status <> 'resolved'),
+                  'created_at', p.created_at,
+                  'next_strike_expiry', (select min(a.strike_expires_at) from public.moderation_actions a
+                                          where a.target_user_id = p.id and a.strike_expires_at > now()
+                                            and a.appeal_status <> 'overturned'),
+                  -- Earlier decisions: not this case's, not the appealed one.
+                  'last_decisions', coalesce((
+                    select jsonb_agg(jsonb_build_object('rule_key', x.rule_key, 'penalty_type', x.penalty_type,
+                                                        'created_at', x.created_at) order by x.created_at desc)
+                      from (select a.* from public.moderation_actions a
+                             where a.target_user_id = p.id and a.case_id is distinct from c.id
+                               and a.id is distinct from c.appeal_action_id
+                             order by a.created_at desc limit 3) x), '[]'::jsonb),
+                  'reports_90d', jsonb_build_object(
+                    'filed', (select count(*)::int from public.reports r
+                               where r.reporter_id = p.id and r.created_at > now() - interval '90 days'),
+                    'filed_dismissed_ratio', (
+                      select coalesce(round(count(*) filter (where o.resolution in ('dismissed', 'false_report'))::numeric
+                                            / nullif(count(*), 0), 2), 0)
+                        from moderation.conduct_cases o
+                       where o.reporter_id = p.id and o.kind = 'report' and o.status = 'resolved'
+                         and o.created_at > now() - interval '90 days'),
+                    'received', (select count(*)::int from moderation.conduct_cases o
+                                  where o.subject_user_id = p.id and o.kind = 'report'
+                                    and o.created_at > now() - interval '90 days'),
+                    'received_upheld', (select count(*)::int from moderation.conduct_cases o
+                                         where o.subject_user_id = p.id and o.kind = 'report'
+                                           and o.created_at > now() - interval '90 days'
+                                           and o.resolution in ('penalized', 'content_removed'))))
                   from public.profiles p where p.id = c.subject_user_id),
     'target_kind', moderation.case_target_kind(c),
-    'content', v_content - 'text',
+    'content', (v_content - 'text') || jsonb_build_object('context', moderation.case_context(c)),
     'text', v_content ->> 'text',
     'media', coalesce((select jsonb_agg(moderation.media_chip(m)) from moderation.case_media(c) m), '[]'::jsonb),
     'media_waiting', (select count(*)::int from moderation.case_media(c) m
@@ -469,13 +546,18 @@ begin
     'report', case when c.report_category is not null
                    then jsonb_build_object('category', c.report_category, 'note', c.reporter_note) end,
     'reporter', moderation.reporter_numbers(c.reporter_id),
-    'prohibited', (select jsonb_build_object('group', d.prohibited_group, 'decided_at', d.created_at)
+    'prohibited', (select jsonb_build_object(
+                     'group', d.prohibited_group, 'decided_at', d.created_at,
+                     'reviewer_name', moderation.staff_name(d.reviewer_id),
+                     'source', (select t.reason from moderation.review_queue t where t.id = d.task_id),
+                     'copies', (select count(*)::int from moderation.media_decisions x where x.propagated_from = d.id))
                      from moderation.media_decisions d where d.id = c.media_decision_id),
     'appeal', (select jsonb_build_object(
                  'action_id', a.id, 'penalty_type', a.penalty_type, 'rule_key', a.rule_key,
                  'decided_at', a.created_at, 'ends_at', a.ends_at, 'strike_expires_at', a.strike_expires_at,
                  'appeal_status', a.appeal_status, 'note', c.appeal_note, 'content_ref', a.content_ref,
-                 'origin_case_id', a.case_id, 'requires_senior', a.penalty_type = 'permanent_ban')
+                 'origin_case_id', a.case_id, 'requires_senior', a.penalty_type = 'permanent_ban',
+                 'decided_by_name', moderation.staff_name(a.decided_by_moderator_id))
                  from public.moderation_actions a where a.id = c.appeal_action_id),
     'pattern', c.pattern,
     'sibling_reports', coalesce((
@@ -483,7 +565,12 @@ begin
                        order by o.created_at)
         from moderation.conduct_cases o
        where o.id <> c.id and o.kind = 'report' and o.status <> 'resolved'
-         and moderation.case_target(o) = moderation.case_target(c)), '[]'::jsonb)
+         and moderation.case_target(o) = moderation.case_target(c)), '[]'::jsonb),
+    'ladder', (select to_jsonb(k.ladder) from moderation.moderation_config k),
+    'notes', coalesce((
+      select jsonb_agg(jsonb_build_object('by_name', moderation.staff_name(n.author_id), 'at', n.created_at, 'text', n.text)
+                       order by n.created_at)
+        from moderation.case_notes n where n.case_id = c.id), '[]'::jsonb)
   ) into v_out;
 
   perform moderation.audit(auth.uid(), staff.current_role()::text, 'case.get', 'case', c.id::text, null, null);
@@ -578,6 +665,32 @@ begin
   perform moderation.audit(auth.uid(), staff.current_role()::text, 'case.reveal_reporter', 'case', p_case_id::text,
                            null, btrim(p_reason));
   return v_out;
+end;
+$$;
+
+-- A note on a case (1–1000 characters), e.g. a plain admin on a ban appeal
+-- that only a senior admin may decide. The case must be held by someone: the
+-- caller, or another admin (a note never needs to wrest a case away).
+create function console.case_note(p_case_id uuid, p_note text)
+  returns void language plpgsql security definer set search_path = '' as $$
+declare
+  c moderation.conduct_cases;
+  v_note text := btrim(p_note);
+begin
+  perform staff.require('admin');
+  if v_note is null or char_length(v_note) not between 1 and 1000 then
+    raise exception 'a note must be 1–1000 characters' using errcode = '22023';
+  end if;
+  select * into c from moderation.conduct_cases x where x.id = p_case_id;
+  if c.id is null then
+    raise exception 'case not found' using errcode = 'P0002';
+  elsif c.status = 'resolved' then
+    raise exception 'case already resolved' using errcode = '55000';
+  elsif c.taken_until is null or c.taken_until <= now() then
+    raise exception 'take the case first' using errcode = '42501';
+  end if;
+  insert into moderation.case_notes (case_id, author_id, text) values (c.id, auth.uid(), v_note);
+  perform moderation.audit(auth.uid(), staff.current_role()::text, 'case.note', 'case', c.id::text, null, v_note);
 end;
 $$;
 
@@ -920,10 +1033,14 @@ begin
                'id', a.id, 'created_at', a.created_at, 'rule_key', a.rule_key, 'penalty_type', a.penalty_type,
                'ends_at', a.ends_at, 'strike_expires_at', a.strike_expires_at, 'appeal_status', a.appeal_status,
                'appeal_decided_at', a.appeal_decided_at, 'reduced_to_action_id', a.reduced_to_action_id,
-               'case_id', a.case_id) order by a.created_at desc)
+               'case_id', a.case_id, 'content_removed', coalesce((a.content_ref ->> 'removed')::boolean, false),
+               'content_kind', a.content_ref ->> 'kind',
+               'decided_by_name', moderation.staff_name(a.decided_by_moderator_id)) order by a.created_at desc)
         from public.moderation_actions a where a.target_user_id = p.id), '[]'::jsonb),
     'counts', jsonb_build_object(
       'reports_filed', (select count(*)::int from public.reports r where r.reporter_id = p.id),
+      'reports_filed_90d', (select count(*)::int from public.reports r
+                             where r.reporter_id = p.id and r.created_at > now() - interval '90 days'),
       'reports_dismissed_ratio', moderation.reporter_numbers(p.id) -> 'dismissed_ratio',
       'reports_received', (select count(*)::int from moderation.conduct_cases c
                             where c.subject_user_id = p.id and c.kind = 'report')),
@@ -981,12 +1098,13 @@ $$;
 
 -- --- audit log (fork 23) -------------------------------------------------------------------------
 -- Senior admins read everything; admins read conduct entries plus their own;
--- reviewers read only their own. Newest first, keyset by id.
+-- reviewers read only their own. Newest first, keyset by id; [p_from, p_to).
 create function console.audit_list(
   p_actor_id uuid default null, p_action_prefix text default null, p_target_kind text default null,
-  p_target_id text default null, p_before_id bigint default null, p_limit integer default 50
+  p_target_id text default null, p_before_id bigint default null, p_limit integer default 50,
+  p_from timestamptz default null, p_to timestamptz default null
 ) returns table (id bigint, at timestamptz, actor_id uuid, actor_role text, action text,
-                 target_kind text, target_id text, detail jsonb, reason text)
+                 target_kind text, target_id text, detail jsonb, reason text, actor_name text)
   language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_column
 declare
@@ -996,9 +1114,11 @@ begin
   v_role := staff.current_role();
   perform moderation.audit(auth.uid(), v_role::text, 'audit.list', null, null,
                            jsonb_build_object('actor_id', p_actor_id, 'action_prefix', p_action_prefix,
-                                              'target_kind', p_target_kind, 'target_id', p_target_id), null);
+                                              'target_kind', p_target_kind, 'target_id', p_target_id,
+                                              'from', p_from, 'to', p_to), null);
   return query
-  select l.id, l.at, l.actor_id, l.actor_role, l.action, l.target_kind, l.target_id, l.detail, l.reason
+  select l.id, l.at, l.actor_id, l.actor_role, l.action, l.target_kind, l.target_id, l.detail, l.reason,
+         moderation.staff_name(l.actor_id)
     from moderation.audit_log l
    where case v_role
            when 'senior_admin' then true
@@ -1011,6 +1131,8 @@ begin
      and (p_target_kind is null or l.target_kind = p_target_kind)
      and (p_target_id is null or l.target_id = p_target_id)
      and (p_before_id is null or l.id < p_before_id)
+     and (p_from is null or l.at >= p_from)
+     and (p_to is null or l.at < p_to)
    order by l.id desc
    limit greatest(1, least(coalesce(p_limit, 50), 500));
 end;
@@ -1168,7 +1290,8 @@ revoke all on function
   console.authority_report_record(uuid, text, date, text, text),
   console.user_get(uuid),
   console.user_search(text),
-  console.audit_list(uuid, text, text, text, bigint, integer)
+  console.case_note(uuid, text),
+  console.audit_list(uuid, text, text, text, bigint, integer, timestamptz, timestamptz)
   from public, anon;
 grant execute on function
   console.cases_list(moderation.case_kind, moderation.lane, text, uuid, integer),
@@ -1184,7 +1307,8 @@ grant execute on function
   console.authority_report_record(uuid, text, date, text, text),
   console.user_get(uuid),
   console.user_search(text),
-  console.audit_list(uuid, text, text, text, bigint, integer)
+  console.case_note(uuid, text),
+  console.audit_list(uuid, text, text, text, bigint, integer, timestamptz, timestamptz)
   to authenticated;
 
 revoke all on function public.my_account_restriction(), public.appeal_penalty(uuid, text) from public, anon;

@@ -11,7 +11,6 @@ import {
   type LadderRule,
   type MessageContext,
   type RuleKey,
-  type UserPage,
 } from "../../api/admin";
 import { useSession } from "../../auth/SessionContext";
 import { Button } from "../../components/Button";
@@ -27,8 +26,6 @@ import { BanConfirm, MinorsDialog, PenaltyDialog, ReasonDialog, RemoveDialog } f
 
 type DialogKind = "penalty" | "ban" | "minors" | "expand" | "reveal" | "remove";
 type Penalty = Extract<CaseDecision, { type: "ladder" | "direct" }>;
-const DAY = 86_400_000;
-const UPHELD = ["penalized", "content_removed"];
 const CONTENT_ICON: Record<string, IconName> = { post: "file", comment: "comment", message: "msg" };
 /** A report category preselects its ladder rule; the admin may pick any other. */
 const CATEGORY_RULE: Record<string, LadderRule> = {
@@ -85,7 +82,6 @@ function CasePage({ id }: { id: string }) {
   const now = useNow();
   const [k, setK] = useState<AdminCase | null>(null);
   const [failed, setFailed] = useState(false);
-  const [user, setUser] = useState<UserPage | null>(null);
   const [chat, setChat] = useState<MessageContext | null>(null);
   const [before, setBefore] = useState(5);
   const [reporter, setReporter] = useState<string | null>(null);
@@ -116,7 +112,6 @@ function CasePage({ id }: { id: string }) {
         }
       }
       setK(got);
-      if (got.subject_user_id) api.user(got.subject_user_id).then(setUser, () => {});
       if (got.target_kind === "message") api.messageContext(id, 5).then(setChat, () => {});
     } catch {
       setFailed(true);
@@ -212,6 +207,7 @@ function CasePage({ id }: { id: string }) {
           proposal: k.subject.ladder_proposal,
           content: content && { kind: content.kind, created_at: content.created_at, media: k.kind === "prohibited_media" },
           canRemove,
+          ladder: k.ladder ?? DEFAULT_LADDER,
         }}
         onClose={close}
         onApply={onPenalty}
@@ -269,7 +265,7 @@ function CasePage({ id }: { id: string }) {
     <span className="c-muted">{k.status === "resolved" ? c.case.closed : c.case.takenByOther}</span>
   );
 
-  const subjectCard = k.subject && <SubjectCard k={k} user={user} now={now} />;
+  const subjectCard = k.subject && <SubjectCard k={k} now={now} />;
   const decBar = (
     <div className="c-decbar">
       <Button small icon="check" disabled={!canAct} onClick={() => void decide({ type: "dismiss" })}>
@@ -368,17 +364,35 @@ function CasePage({ id }: { id: string }) {
       <span>{c.case.mediaRestored}</span>
     </div>
   );
-  const contentSmall = content && `${c.targets[content.kind]} · ${dm(content.created_at)} ${hm(content.created_at)}`;
+  const contentSmall = content && `${where(content)} · ${dm(content.created_at)} ${hm(content.created_at)}`;
 
   let main: ReactNode;
   let side: ReactNode;
   if (k.kind === "penalty_appeal" && k.appeal) {
     return (
       <AdminShell nav="cases" crumb={<Crumb k={k} />} topRight={topRight} overlay={toastEl(toast)}>
-        <AppealView k={k} live={live} busy={busy} banner={restored} subjectCard={subjectCard} onDecide={(o, to, note) => void run(async () => {
-          await api.decideAppeal(k.id, o, to, note);
-          finish();
-        })} />
+        <AppealView
+          k={k}
+          live={live}
+          busy={busy}
+          banner={restored}
+          subjectCard={subjectCard}
+          onDecide={(o, to, note) =>
+            void run(async () => {
+              await api.decideAppeal(k.id, o, to, note);
+              finish();
+            })
+          }
+          onNote={async (text) => {
+            let ok = false;
+            await run(async () => {
+              await api.note(k.id, text);
+              ok = true;
+              await load();
+            });
+            return ok;
+          }}
+        />
       </AdminShell>
     );
   } else if (k.target_kind === "message") {
@@ -397,7 +411,9 @@ function CasePage({ id }: { id: string }) {
   } else if (k.kind === "prohibited_media" && k.prohibited) {
     const g = reviewCopy.groups[k.prohibited.group];
     const strikes = k.subject?.active_strikes ?? 0;
-    const at = DEFAULT_LADDER.indexOf(k.subject?.ladder_proposal ?? "warning");
+    const ladder = k.ladder ?? DEFAULT_LADDER;
+    const at = ladder.indexOf(k.subject?.ladder_proposal ?? "warning");
+    const source = k.prohibited.source;
     main = (
       <>
         <div className="c-card">
@@ -414,8 +430,20 @@ function CasePage({ id }: { id: string }) {
             <span className="c-muted">{g.p}</span>
           </div>
           <dl className="c-kv">
+            {k.prohibited.reviewer_name && (
+              <>
+                <dt>{c.prohibited.reviewer}</dt>
+                <dd>{k.prohibited.reviewer_name}</dd>
+              </>
+            )}
+            {source && (
+              <>
+                <dt>{c.prohibited.source}</dt>
+                <dd>{source.startsWith("ai_") ? c.prohibited.sourceAi(reviewCopy.reason[source].he) : reviewCopy.reason[source].he}</dd>
+              </>
+            )}
             <dt>{c.prohibited.happened}</dt>
-            <dd>{c.prohibited.happenedValue[k.target_kind ?? "user"]}</dd>
+            <dd>{c.prohibited.happenedValue(k.target_kind ?? "user", k.prohibited.copies)}</dd>
           </dl>
           <div className="c-lock" style={{ marginTop: 14 }}>
             <Icon name="lock" />
@@ -440,7 +468,7 @@ function CasePage({ id }: { id: string }) {
         {k.subject && (
           <Card icon="gavel" title={c.prohibited.proposal}>
             <div className="c-ladder">
-              {DEFAULT_LADDER.map((s, i) => (
+              {ladder.map((s, i) => (
                 <span key={s} className={i < at ? "past" : i === at ? "next" : undefined}>
                   <b>{c.ladderShort[s]}</b>
                   {i + 1}
@@ -520,12 +548,27 @@ const toastEl = (on: boolean) =>
     </div>
   );
 
-/** Subject summary: strikes, last decision, reports on them (numbers, never lists). */
-function SubjectCard({ k, user, now }: { k: AdminCase; user: UserPage | null; now: number }) {
+/** Where a post or comment lives (lab: "תגובה בפוסט ציבורי של משה רוזנברג", "קבוצה · שכונת רמות"). */
+function where(content: NonNullable<AdminCase["content"]>): string {
+  const x = content.context;
+  if (!x?.audience) return c.targets[content.kind];
+  if (content.kind === "comment") return c.commentIn(c.postIn[x.audience], x.post_author_name);
+  return c.postWhere[x.audience](x.group_name ?? "");
+}
+
+/** Earlier decisions: one in full ("אזהרה · ספאם · 14.10.2026"), several short ("אזהרה 02.10 · השעיה 24 שעות 28.10"). */
+function pastText(list: NonNullable<AdminCase["subject"]>["last_decisions"]): string {
+  if (list.length === 0) return c.case.none;
+  if (list.length === 1) {
+    const [d] = list;
+    return [c.penalties[d!.penalty_type], d!.rule_key && c.rules[d!.rule_key], dmy(d!.created_at)].filter(Boolean).join(" · ");
+  }
+  return [...list].reverse().map((d) => `${c.penalties[d.penalty_type]} ${dm(d.created_at)}`).join(" · ");
+}
+
+/** Subject summary from case_get: strikes, earlier decisions, reports on them (numbers, never lists). */
+function SubjectCard({ k, now }: { k: AdminCase; now: number }) {
   const s = k.subject!;
-  const next = user?.active_strikes.map((x) => x.expires_at).sort()[0];
-  const last = user?.actions.find((a) => a.case_id !== k.id && a.id !== k.appeal?.action_id);
-  const received = user?.cases.filter((x) => x.kind === "report" && now - Date.parse(x.created_at) < 90 * DAY);
   return (
     <div className="c-card">
       <h3>
@@ -543,7 +586,7 @@ function SubjectCard({ k, user, now }: { k: AdminCase; user: UserPage | null; no
         <Avatar name={s.display_name} size={44} />
         <div>
           <b style={{ fontSize: 16 }}>{s.display_name}</b>
-          {user && <div className="c-muted">{c.case.memberSince(monthYear(user.created_at))}</div>}
+          <div className="c-muted">{c.case.memberSince(monthYear(s.created_at))}</div>
         </div>
         <span style={{ flex: 1 }} />
         <StatusPill state={accountState(s.account_status, s.suspended_until, now)} until={s.suspended_until} />
@@ -552,16 +595,12 @@ function SubjectCard({ k, user, now }: { k: AdminCase; user: UserPage | null; no
         <dt>{c.case.activeStrikes}</dt>
         <dd>
           <b>{s.active_strikes}</b>
-          {next && ` · ${c.case.nextExpiry(dmy(next))}`}
+          {s.next_strike_expiry && ` · ${c.case.nextExpiry(dmy(s.next_strike_expiry))}`}
         </dd>
         <dt>{c.case.past}</dt>
-        <dd>{last ? [c.penalties[last.penalty_type], last.rule_key && c.rules[last.rule_key], dmy(last.created_at)].filter(Boolean).join(" · ") : c.case.none}</dd>
-        {received && (
-          <>
-            <dt>{c.case.reportsOn}</dt>
-            <dd>{c.case.reportsOnValue(received.length, received.filter((x) => UPHELD.includes(x.resolution ?? "")).length)}</dd>
-          </>
-        )}
+        <dd>{pastText(s.last_decisions)}</dd>
+        <dt>{c.case.reportsOn}</dt>
+        <dd>{c.case.reportsOnValue(s.reports_90d.received, s.reports_90d.received_upheld)}</dd>
       </dl>
     </div>
   );
@@ -628,6 +667,7 @@ function AppealView({
   banner,
   subjectCard,
   onDecide,
+  onNote,
 }: {
   k: AdminCase;
   live: boolean;
@@ -635,6 +675,8 @@ function AppealView({
   banner: ReactNode;
   subjectCard: ReactNode;
   onDecide: (o: AppealOutcome, reducedTo: (typeof DEFAULT_LADDER)[number] | null, note: string | null) => void;
+  /** A note on a case someone holds; resolves true when saved. */
+  onNote: (text: string) => Promise<boolean>;
 }) {
   const { preset } = useAdmin();
   const me = useSession().state?.me;
@@ -652,12 +694,14 @@ function AppealView({
   const direct = !!a.rule_key && a.rule_key in DIRECT_PENALTIES;
   const ok = !!outcome && !locked && live && !busy && (outcome !== "reduce" || !!reducedTo);
   const dim = locked ? { opacity: 0.45, pointerEvents: "none" as const } : undefined;
+  // A plain admin on a ban appeal may still leave a note (lab: "אפשר לעיין בתיק ולהוסיף הערה").
+  const noteOk = locked && k.taken && k.status !== "resolved" && !busy && note.trim().length > 0 && note.trim().length <= 1000;
 
   return (
     <div className="c-cols">
       <div className="c-colmain">
         {banner}
-        <Card icon="gavel" title={x.original} small={x.decidedOn(dmy(a.decided_at))}>
+        <Card icon="gavel" title={x.original} small={x.decidedBy(a.decided_by_name, dmy(a.decided_at))}>
           <dl className="c-kv">
             <dt>{x.penalty}</dt>
             <dd>
@@ -700,21 +744,40 @@ function AppealView({
             />
             <Radio name="outcome" checked={outcome === "overturn"} onChange={() => setOutcome("overturn")} title={x.overturn} description={x.overturnD} />
           </div>
-          <div style={{ marginTop: 12, ...dim }}>
-            <Field multiline label={x.note} value={note} disabled={locked} onChange={(e) => setNote(e.target.value)} />
+          <div style={{ marginTop: 12 }}>
+            <Field multiline label={x.note} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
           </div>
+          {k.notes.length > 0 && (
+            <div style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid #E9ECF7" }}>
+              <b style={{ fontSize: 14 }}>{x.notes}</b>
+              {k.notes.map((n, i) => (
+                <div key={i} style={{ marginTop: 8 }}>
+                  <div className="c-muted">{x.noteBy(n.by_name ?? "", `${dmy(n.at)} ${hm(n.at)}`)}</div>
+                  <p className="c-quote" style={{ margin: "4px 0 0" }}>
+                    {n.text}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
         </Card>
         <div className="c-decbar">
           <span className="c-muted">{x.footer}</span>
           <span className="sp" />
-          <Button
-            variant="pri"
-            icon="check"
-            disabled={!ok}
-            onClick={() => ok && onDecide(outcome!, outcome === "reduce" ? reducedTo : null, note.trim() || null)}
-          >
-            {x.save}
-          </Button>
+          {locked ? (
+            <Button variant="pri" icon="check" disabled={!noteOk} onClick={() => noteOk && void onNote(note.trim()).then((saved) => saved && setNote(""))}>
+              {x.saveNote}
+            </Button>
+          ) : (
+            <Button
+              variant="pri"
+              icon="check"
+              disabled={!ok}
+              onClick={() => ok && onDecide(outcome!, outcome === "reduce" ? reducedTo : null, note.trim() || null)}
+            >
+              {x.save}
+            </Button>
+          )}
         </div>
       </div>
       <div className="c-colside">{subjectCard}</div>

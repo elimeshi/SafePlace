@@ -122,6 +122,7 @@ function UserView({ id }: { id: string }) {
                     <th>{x.columns.at}</th>
                     <th>{x.columns.decision}</th>
                     <th>{x.columns.rule}</th>
+                    <th>{x.columns.by}</th>
                     <th>{x.columns.appeal}</th>
                   </tr>
                 </thead>
@@ -131,8 +132,10 @@ function UserView({ id }: { id: string }) {
                       <td>{dmy(a.created_at)}</td>
                       <td>
                         <b>{c.penalties[a.penalty_type]}</b>
+                        {a.content_removed && a.penalty_type !== "content_removed" && ` + ${x.plusRemoval[a.content_kind ?? "user"]}`}
                       </td>
                       <td>{a.rule_key && c.rules[a.rule_key]}</td>
+                      <td>{a.decided_by_name ?? "—"}</td>
                       <td>
                         {a.appeal_status === "none" ? (
                           "—"
@@ -157,7 +160,7 @@ function UserView({ id }: { id: string }) {
             </h3>
             <dl className="c-kv">
               <dt>{x.filed}</dt>
-              <dd>{x.filedValue(u.counts.reports_filed, pct)}</dd>
+              <dd>{x.filedValue(u.counts.reports_filed_90d, pct)}</dd>
               <dt>{x.received}</dt>
               <dd>{x.receivedValue(received.length, received.filter((k) => UPHELD.includes(k.resolution ?? "")).length)}</dd>
             </dl>
