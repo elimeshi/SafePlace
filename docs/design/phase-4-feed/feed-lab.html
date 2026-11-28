@@ -305,6 +305,12 @@ svg.i{width:22px;height:22px;flex:0 0 auto;display:block}
 .ck.on{background:var(--c-primary);border-color:var(--c-primary)}
 .ck svg{width:14px;height:14px}
 .srow .ck svg{color:#fff}
+/* Q10 full-width posts (open question, Phase 5a, Eli 2026-11-28) — same rules as the Phase 5a lab */
+.pf-flat .feed{padding:0;gap:0;background:var(--c-surface)}
+.pf-flat .card.soft{border-radius:0;box-shadow:none}
+.pf-flat .card + .card{border-top:8px solid var(--c-bg)}
+.pf-flat .media{height:300px}
+.pf-flat .ph-filter{height:260px}
 </style>
 </head>
 <body>
@@ -373,10 +379,11 @@ const Q = [
   { k: 'ground', t: 'Q7 · Feed background', why: 'Onboarding Welcome uses the light "Dual" wash; feeds usually sit on flat ground.', opts: [['flat', 'Flat #F3F5FC'], ['wash', 'Faint cyan wash at top']] },
   { k: 'compose', t: 'Q8 · Compose screen ground', why: 'Sign-up uses full-bleed gradient + glass. Compose is a working screen.', opts: [['white', 'White sheet'], ['glass', 'Full-bleed + glass']] },
   { k: 'filter', t: 'Q9 · Filtered-media placeholder', why: 'Old design system used diagonal stripes + eye. Text stays visible either way.', opts: [['soft', 'Soft indigo panel'], ['stripes', 'Diagonal stripes']] },
+  { k: 'pw', t: 'Q10 · Post width (open, Eli 2026-11-28)', why: 'Phase 5a question: full-width posts like Instagram (media edge to edge, no radius, 8px ground separator), applied everywhere. Compare with the locked cards; same switch in the Phase 5a lab.', opts: [['soft', 'Cards (locked)'], ['flat', 'Full width']] },
 ];
 const params = new URLSearchParams(location.search);
 // LOCKED by Eli 2026-10-19 — these are the shipped choices; the other options stay viewable for reference only.
-const LOCKED = { nav: 'tabs', card: 'soft', like: 'primary', shd: 'solid', fam: 'grad', plus: 'grad', ground: 'flat', compose: 'white', filter: 'soft' };
+const LOCKED = { nav: 'tabs', card: 'soft', like: 'primary', shd: 'solid', fam: 'grad', plus: 'grad', ground: 'flat', compose: 'white', filter: 'soft', pw: 'soft' /* pw: open question from Phase 5a, not locked */ };
 const V = Object.fromEntries(Q.map(q => [q.k, params.get(q.k) || LOCKED[q.k]]));
 
 function renderPanel() {
@@ -713,7 +720,7 @@ function renderAll() {
   const likeColor = { primary: '#2E3A8C', accent: '#1AA6B8', rose: '#D24D6B' }[V.like];
   const only = params.get('screen');
   const list = only ? [only] : ORDER;
-  document.getElementById('stage').innerHTML = list.map(k => `<div class="cell"><div class="phone" style="--like:${likeColor}">${SCREENS[k].html()}</div><div class="cap">${SCREENS[k].cap}</div></div>`).join('');
+  document.getElementById('stage').innerHTML = list.map(k => `<div class="cell"><div class="phone ${V.pw === 'flat' ? 'pf-flat' : ''}" style="--like:${likeColor}">${SCREENS[k].html()}</div><div class="cap">${SCREENS[k].cap}</div></div>`).join('');
   if (!params.has('bare')) renderPanel();
 }
 if (params.has('bare')) document.body.classList.add('bare');

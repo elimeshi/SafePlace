@@ -514,9 +514,11 @@ wording):
 
 ## 11. Open questions
 
-- **Full-width posts: scope** (Q6). Only the 5a screens (profile, saved), or also the
-  Phase 4 main feed and single post? The second changes the shipped `PostCard` and needs
-  the Phase 4 reference PNGs re-exported.
+- **Full-width posts** (Q6). Eli 2026-11-28: if adopted, it applies everywhere (main
+  feed, single post, profile, saved). He compares it in both labs before deciding: Q6 here
+  and Q10 in `docs/design/phase-4-feed/feed-lab.html` (default there stays the locked
+  cards; checked pixel-identical to the Phase 4 references). If adopted, 5a changes the
+  shipped `PostCard` and re-exports the Phase 4 reference PNGs.
 - Lab panel Q1, Q4, Q5 (visual).
 - The copy drafts in §9.
 
