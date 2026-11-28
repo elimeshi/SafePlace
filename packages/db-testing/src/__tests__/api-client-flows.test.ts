@@ -4,9 +4,13 @@
  * the feed read path (filtered media never carries a path, seeded keyset paging,
  * muted authors), and likes/comments merged into stats.
  */
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  NO_RESTRICTION,
   addComment,
+  appealPenalty,
+  getAccountRestriction,
   addReply,
   attachMedia,
   createDraft,
@@ -23,12 +27,14 @@ import {
 } from "@safeplace/api-client";
 import { createTestDb, type TestDb } from "../harness";
 import { GROUP2_ID, USER, seedFixtures, setMediaClassification } from "../seed";
+import { STAFF, seedStaff } from "../staff-seed";
 import { pgliteClient } from "../supabase-adapter";
 
 let db: TestDb;
 beforeAll(async () => {
   db = await createTestDb();
   await seedFixtures(db.raw);
+  await seedStaff(db.raw);
 });
 afterAll(async () => {
   await db.close();
@@ -204,5 +210,57 @@ describe("interactions and comments", () => {
     await setMediaClassification(db.raw, mediaIds[0]!, "pending_review");
     expect((await read(follower())).media).toEqual([]); // not even a row: the view hides frozen media from others
     expect((await read(commenter)).media[0]).toMatchObject({ filtered: false, storagePath: path });
+  });
+});
+
+describe("account restriction (phone surfaces)", () => {
+  /** A fresh account carrying one penalty, enforced the way a console decision enforces it. */
+  async function penalized(penalty: "suspension_24h" | "permanent_ban") {
+    const id = randomUUID();
+    await db.raw.query(`insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, '{"gender":"female"}')`, [
+      id,
+      `${id}@t.test`,
+    ]);
+    const { rows } = await db.raw.query<{ id: string }>(
+      `insert into public.moderation_actions (target_user_id, decided_by_moderator_id, reason, rule_violated, penalty_type,
+         rule_key, ends_at, content_ref)
+       values ($1, $2, 'r', 'spam', $3::moderation_penalty_type, 'spam',
+               case when $3::text = 'suspension_24h' then now() + interval '1 day' end,
+               jsonb_build_object('kind', 'comment', 'id', gen_random_uuid(), 'created_at', '2026-11-14T10:00:00Z',
+                                  'excerpt', 'my words', 'media', false, 'removed', false))
+       returning id`,
+      [id, STAFF.admin, penalty]
+    );
+    await db.raw.query(`select moderation.refresh_account_penalty($1)`, [id]);
+    return { client: pgliteClient(db, id), actionId: rows[0]!.id };
+  }
+
+  it("an unrestricted account reads no restriction", async () => {
+    expect(await getAccountRestriction(author())).toEqual(NO_RESTRICTION);
+  });
+
+  it("a suspended account sees the end, the rule and its own content, and appeals once", async () => {
+    const { client, actionId } = await penalized("suspension_24h");
+    const r = await getAccountRestriction(client);
+    expect(r).toMatchObject({
+      state: "suspended",
+      ruleKey: "spam",
+      actionId,
+      appealState: "none",
+      contentRef: { kind: "comment", createdAt: "2026-11-14T10:00:00Z", excerpt: "my words", media: false },
+    });
+    expect(new Date(r.until!).getTime()).toBeGreaterThan(Date.now());
+    await appealPenalty(client, actionId, "  I did not mean it  ");
+    expect((await getAccountRestriction(client)).appealState).toBe("pending");
+    await expect(appealPenalty(client, actionId, "again")).rejects.toThrow(/already appealed/);
+  });
+
+  it("a banned account still reads its state and may appeal; the server bounds the note", async () => {
+    const { client, actionId } = await penalized("permanent_ban");
+    expect(await getAccountRestriction(client)).toMatchObject({ state: "banned", until: null, actionId });
+    const long = await client.rpc("appeal_penalty", { p_action_id: actionId, p_note: "x".repeat(1001) });
+    expect(long.error?.message).toMatch(/1–1000 characters/);
+    await appealPenalty(client, actionId, "please review");
+    expect((await getAccountRestriction(client)).appealState).toBe("pending");
   });
 });
