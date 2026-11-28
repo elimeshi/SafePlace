@@ -1,5 +1,6 @@
-import { cleanup, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import type { ConsoleMe, SessionEvent } from "../api/session";
 import { AppRoutes } from "../App";
 import { authCopy } from "../copy/auth";
 import { reviewCopy } from "../copy/review";
@@ -29,4 +30,34 @@ it("an app (non-staff) account is signed out and refused, never asked to enrol 2
   expect(await screen.findByRole("alert")).toHaveProperty("textContent", authCopy.errors.not_staff);
   expect(signOut).toHaveBeenCalled();
   expect(enrollTotp).not.toHaveBeenCalled();
+});
+
+it("a sign-out event wins over a refresh still in flight", async () => {
+  let emit: (e: SessionEvent) => void = () => {};
+  const pending: Array<(me: ConsoleMe) => void> = [];
+  const api = fakeApi(staff("reviewer"), {
+    me: () => new Promise<ConsoleMe>((resolve) => pending.push(resolve)),
+    subscribe: (cb) => {
+      emit = cb;
+      return () => {};
+    },
+  });
+  renderAt("/review", api, <AppRoutes />);
+  await act(async () => emit("signed_out"));
+  expect(await screen.findByRole("heading", { name: authCopy.login.title })).toBeTruthy();
+  // The stale "ready" result arrives after the sign-out and must be dropped.
+  await act(async () => pending.forEach((resolve) => resolve(staff("reviewer"))));
+  expect(screen.queryByRole("heading", { name: reviewCopy.queueTitle })).toBeNull();
+  expect(screen.getByRole("heading", { name: authCopy.login.title })).toBeTruthy();
+});
+
+it("a thrown verify shows the network error and frees the form", async () => {
+  const api = fakeApi(staff("reviewer", { aal: "aal1" }), { verifyTotp: () => Promise.reject(new Error("offline")) });
+  renderAt("/login/mfa", api, <AppRoutes />);
+  const input = await screen.findByLabelText(authCopy.mfa.codeLabel);
+  fireEvent.change(input, { target: { value: "123456" } });
+  fireEvent.click(screen.getByRole("button", { name: authCopy.mfa.submit }));
+  expect((await screen.findByRole("alert")).textContent).toBe(authCopy.errors.network);
+  fireEvent.change(input, { target: { value: "654321" } });
+  expect(screen.getByRole("button", { name: authCopy.mfa.submit })).toHaveProperty("disabled", false);
 });

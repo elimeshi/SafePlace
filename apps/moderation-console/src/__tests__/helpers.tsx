@@ -22,6 +22,7 @@ export function fakeApi(me: ConsoleMe | null, over: Partial<ConsoleSessionApi> =
     enrollTotp: async () => ({ factorId: "f1", secret: "ABCDEFGH", qr: null }),
     verifyTotp: async () => null,
     signOut: async () => {},
+    subscribe: () => () => {},
     ...over,
   };
 }

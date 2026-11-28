@@ -6,7 +6,8 @@
 import { staffAllowed, type StaffActor } from "@safeplace/visibility-policy";
 import type { ConsoleMe, ConsoleSessionApi } from "../api/session";
 
-export type AuthStep = "login" | "mfa" | "enroll" | "deactivated" | "not_staff" | "ready";
+/** `error`: the session could not be resolved (network); shown in place with a retry, never as the login form. */
+export type AuthStep = "login" | "mfa" | "enroll" | "deactivated" | "not_staff" | "error" | "ready";
 
 export interface SessionState {
   step: AuthStep;
@@ -26,7 +27,7 @@ export async function resolveSession(api: ConsoleSessionApi): Promise<SessionSta
   return { step: "ready", me };
 }
 
-export const AUTH_PATH: Readonly<Record<Exclude<AuthStep, "ready">, string>> = {
+export const AUTH_PATH: Readonly<Record<Exclude<AuthStep, "ready" | "error">, string>> = {
   login: "/login",
   not_staff: "/login",
   mfa: "/login/mfa",
@@ -52,3 +53,12 @@ export function areaAccess(me: ConsoleMe, area: Area): "ok" | "no_access" | "ent
 }
 
 export const homePath = (me: ConsoleMe) => (me.role === "reviewer" ? "/review" : "/admin");
+
+/** After sign-in: back to the deep link that sent the user to /login, if their role may open it. */
+export function returnPath(me: ConsoleMe, from: unknown): string {
+  if (typeof from === "string") {
+    const area: Area | null = /^\/admin(\/|$|\?)/.test(from) ? "admin" : /^\/review(\/|$|\?)/.test(from) ? "review" : null;
+    if (area && areaAccess(me, area) === "ok") return from;
+  }
+  return homePath(me);
+}

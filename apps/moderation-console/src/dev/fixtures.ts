@@ -16,17 +16,22 @@ const FIXTURES: Record<string, { session: boolean; me?: ConsoleMe; totp?: boolea
   reviewer: { session: true, me: reviewer },
   admin: { session: true, me: senior },
   adminInReview: { session: true, me: { ...senior, review_entered: true } },
+  sessionError: { session: true },
 };
 
 export function fixtureApi(name: string): ConsoleSessionApi {
   const f = FIXTURES[name] ?? FIXTURES.reviewer!;
   return {
     hasSession: async () => f.session,
-    me: async () => f.me ?? reviewer,
+    me: async () => {
+      if (!f.me) throw new Error("fixture: network");
+      return f.me;
+    },
     hasVerifiedTotp: async () => f.totp ?? true,
     signIn: async () => "invalid_credentials",
     enrollTotp: async () => ({ factorId: "fixture", secret: "JBSWY3DPEHPK3PXP", qr: null }),
     verifyTotp: async () => "invalid_code",
     signOut: async () => {},
+    subscribe: () => () => {},
   };
 }

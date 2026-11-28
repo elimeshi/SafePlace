@@ -1,17 +1,20 @@
-import { Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { useSession } from "./auth/SessionContext";
 import { AUTH_PATH, areaAccess, homePath, type Area } from "./auth/state";
 import type { NavKey } from "./components/Shell";
 import { shellCopy } from "./copy/shell";
 import { reviewCopy } from "./copy/review";
-import { AuthRoute } from "./pages/Auth";
+import { AuthRoute, SessionError } from "./pages/Auth";
 import { NoAccess, Placeholder } from "./pages/Placeholder";
 
 /** Every area route needs an active staff session at aal2 (plan §5.1, fork 5). */
 function RequireStaff() {
   const { state } = useSession();
+  const { pathname, search } = useLocation();
   if (!state) return null;
-  if (state.step !== "ready") return <Navigate to={AUTH_PATH[state.step]} replace />;
+  if (state.step === "error") return <SessionError />;
+  // `from`: AuthRoute returns here after sign-in when the role may open it.
+  if (state.step !== "ready") return <Navigate to={AUTH_PATH[state.step]} replace state={{ from: pathname + search }} />;
   return <Outlet />;
 }
 
@@ -42,6 +45,7 @@ const ADMIN_PAGES: ReadonlyArray<readonly [string, NavKey | undefined, string]> 
   ["users", "users", shellCopy.nav.users],
   ["users/:id", "users", shellCopy.nav.users],
   ["audit", "audit", shellCopy.nav.audit],
+  // Task 14: after the review-entry acknowledgement RPC succeeds, call refresh() so review_entered updates.
   ["enter-review", undefined, shellCopy.toReview],
   ["reviewers", "reviewers", shellCopy.nav.reviewers],
   ["classifier", "classifier", shellCopy.nav.classifier],

@@ -1,8 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import type { AuthError, TotpEnrollment } from "../api/session";
 import { useSession, type SessionNotice } from "../auth/SessionContext";
-import { AUTH_PATH, homePath } from "../auth/state";
+import { AUTH_PATH, returnPath } from "../auth/state";
 import { Button } from "../components/Button";
 import { Field } from "../components/Field";
 import { Icon } from "../components/Icon";
@@ -40,21 +40,41 @@ function ErrorLine({ code }: { code: AuthError | NonNullable<SessionNotice> }) {
 
 const digits = (v: string) => v.replace(/\D/g, "").slice(0, 6);
 
+/** One form action at a time: a thrown error reads as "network", and busy always resets. */
+function useAction() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<AuthError | null>(null);
+  const run = async (action: () => Promise<AuthError | null>, onError?: () => void) => {
+    if (busy) return;
+    setBusy(true);
+    let err: AuthError | null;
+    try {
+      err = await action();
+    } catch {
+      err = "network";
+    } finally {
+      setBusy(false);
+    }
+    setError(err);
+    if (err) onError?.();
+  };
+  return { busy, error, setError, run };
+}
+
 function Login() {
   const { api, refresh, notice } = useSession();
   const c = authCopy.login;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<AuthError | null>(null);
+  const { busy, error, run } = useAction();
 
-  const submit = async () => {
-    if (busy || !email || !password) return;
-    setBusy(true);
-    const err = await api.signIn(email.trim(), password);
-    if (err) setError(err);
-    else await refresh();
-    setBusy(false);
+  const submit = () => {
+    if (!email || !password) return;
+    return run(async () => {
+      const err = await api.signIn(email.trim(), password);
+      if (!err) await refresh();
+      return err;
+    });
   };
 
   const shown = error ?? notice;
@@ -101,18 +121,18 @@ function Mfa() {
   const { api, refresh } = useSession();
   const c = authCopy.mfa;
   const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<AuthError | null>(null);
+  const { busy, error, run } = useAction();
 
-  const submit = async () => {
-    if (busy || code.length !== 6) return;
-    setBusy(true);
-    const err = await api.verifyTotp(code);
-    if (err) {
-      setError(err);
-      setCode("");
-    } else await refresh();
-    setBusy(false);
+  const submit = () => {
+    if (code.length !== 6) return;
+    return run(
+      async () => {
+        const err = await api.verifyTotp(code);
+        if (!err) await refresh();
+        return err;
+      },
+      () => setCode("")
+    );
   };
 
   return (
@@ -151,27 +171,35 @@ function Enroll() {
   const c = authCopy.enroll;
   const [enrollment, setEnrollment] = useState<TotpEnrollment | null>(null);
   const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<AuthError | null>(null);
+  const { busy, error, setError, run } = useAction();
+  // One enrolment per mount: StrictMode re-runs the effect on the same instance, refs survive.
+  const pending = useRef<Promise<TotpEnrollment> | null>(null);
 
   useEffect(() => {
     let live = true;
-    api.enrollTotp().then(
+    pending.current ??= api.enrollTotp();
+    pending.current.then(
       (e) => live && setEnrollment(e),
-      () => live && setError("network")
+      () => {
+        pending.current = null;
+        if (live) setError("network");
+      }
     );
     return () => {
       live = false;
     };
-  }, [api]);
+  }, [api, setError]);
 
-  const submit = async () => {
-    if (busy || !enrollment || code.length !== 6) return;
-    setBusy(true);
-    const err = await api.verifyTotp(code, enrollment.factorId);
-    if (err) setError(err);
-    else await refresh();
-    setBusy(false);
+  const submit = () => {
+    if (!enrollment || code.length !== 6) return;
+    return run(
+      async () => {
+        const err = await api.verifyTotp(code, enrollment.factorId);
+        if (!err) await refresh();
+        return err;
+      },
+      () => setCode("")
+    );
   };
 
   const secret = enrollment?.secret ?? "";
@@ -223,16 +251,34 @@ function Deactivated() {
   );
 }
 
+/** The session could not be checked while signed in: retry in place, keep the URL, never the login form. */
+export function SessionError() {
+  const { refresh } = useSession();
+  const c = authCopy.sessionError;
+  return (
+    <AuthCard>
+      <h2>{c.title}</h2>
+      <p>{c.body}</p>
+      <Button variant="pri" icon="refresh" onClick={() => void refresh()}>
+        {c.retry}
+      </Button>
+    </AuthCard>
+  );
+}
+
 const SCREENS = { login: Login, not_staff: Login, mfa: Mfa, enroll: Enroll, deactivated: Deactivated } as const;
 
 /** `/login/*`: shows the screen for the current step and keeps the URL in step with it. */
 export function AuthRoute() {
   const { state } = useSession();
-  const { pathname } = useLocation();
+  const location = useLocation();
   if (!state) return null;
-  if (state.step === "ready") return state.me ? <Navigate to={homePath(state.me)} replace /> : null;
+  if (state.step === "error") return <SessionError />;
+  const from = (location.state as { from?: unknown } | null)?.from;
+  if (state.step === "ready") return state.me ? <Navigate to={returnPath(state.me, from)} replace /> : null;
   const path = AUTH_PATH[state.step];
-  if (pathname !== path) return <Navigate to={path} replace />;
+  // Carry the deep link along login -> mfa/enroll.
+  if (location.pathname !== path) return <Navigate to={path} replace state={location.state} />;
   const Screen = SCREENS[state.step];
   return <Screen />;
 }

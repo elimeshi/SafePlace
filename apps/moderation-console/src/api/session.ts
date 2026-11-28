@@ -16,7 +16,10 @@ export interface ConsoleMe {
   review_entered: boolean;
 }
 
-export type AuthError = "invalid_credentials" | "invalid_code" | "network";
+export type AuthError = "invalid_credentials" | "invalid_code" | "rate_limited" | "network";
+
+/** `signed_out` ends the session at once; `changed` asks for a re-resolve (sign-in, refresh, MFA, user update). */
+export type SessionEvent = "signed_out" | "changed";
 
 export interface TotpEnrollment {
   factorId: string;
@@ -34,12 +37,17 @@ export interface ConsoleSessionApi {
   /** Verifies a code against `factorId`, or against the verified TOTP factor when omitted. */
   verifyTotp(code: string, factorId?: string): Promise<AuthError | null>;
   signOut(): Promise<void>;
+  /** Auth events from any source (this tab, another tab, token expiry). Returns the unsubscribe. */
+  subscribe(cb: (event: SessionEvent) => void): () => void;
 }
 
 function authError(error: { name?: string; status?: number } | null, invalid: AuthError): AuthError | null {
   if (!error) return null;
-  return error.name === "AuthRetryableFetchError" || !error.status ? "network" : invalid;
+  if (error.status === 429) return "rate_limited";
+  return error.name === "AuthRetryableFetchError" || !error.status || error.status >= 500 ? "network" : invalid;
 }
+
+const CHANGED_EVENTS = new Set(["SIGNED_IN", "TOKEN_REFRESHED", "MFA_CHALLENGE_VERIFIED", "USER_UPDATED"]);
 
 export function supabaseSessionApi(supabase: SupabaseClient): ConsoleSessionApi {
   const mfa = supabase.auth.mfa;
@@ -85,6 +93,14 @@ export function supabaseSessionApi(supabase: SupabaseClient): ConsoleSessionApi 
     },
     async signOut() {
       await supabase.auth.signOut();
+    },
+    subscribe(cb) {
+      const { data } = supabase.auth.onAuthStateChange((event) => {
+        if (event === "SIGNED_OUT") cb("signed_out");
+        // Deferred: calling supabase inside this callback can deadlock its auth lock.
+        else if (CHANGED_EVENTS.has(event)) setTimeout(() => cb("changed"), 0);
+      });
+      return () => data.subscription.unsubscribe();
     },
   };
 }

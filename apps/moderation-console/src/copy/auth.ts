@@ -38,6 +38,13 @@ export const authCopy = {
     invalid_credentials: "האימייל או הסיסמה שגויים.",
     invalid_code: "הקוד שגוי או שפג תוקפו. נסה שוב.",
     network: "אין חיבור כרגע. נסה שוב בעוד רגע.",
+    rate_limited: "יותר מדי ניסיונות. נסה שוב בעוד כמה דקות.",
     not_staff: "החשבון הזה אינו חשבון צוות.",
+  },
+  /** The session could not be checked (network) while signed in. Heading and body not in the lab; the button is the lab's rError retry. */
+  sessionError: {
+    title: "לא הצלחנו לבדוק את החיבור שלך",
+    body: "ייתכן שהחיבור נקטע. לא צריך להיכנס מחדש.",
+    retry: "ניסיון נוסף",
   },
 } as const;
