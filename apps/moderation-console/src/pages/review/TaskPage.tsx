@@ -57,11 +57,16 @@ function TaskPage({ id }: { id: string }) {
   const [revealed, setRevealed] = useState(!!preset?.revealed);
   const [colour, setColour] = useState(!!preset?.colour);
   const [dialog, setDialog] = useState<DialogKind | null>(preset?.feedback ? "feedback" : (preset?.dialog ?? null));
-  const [feedback, setFeedback] = useState<DecideResult | null>(preset?.feedback ?? null);
+  // The saved levels travel with the result, so the dialog shows exactly what was submitted.
+  const [feedback, setFeedback] = useState<{ result: DecideResult; levels: Levels } | null>(
+    preset?.feedback ? { result: preset.feedback, levels: preset.levels ?? {} } : null
+  );
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState(false);
   const [src, setSrc] = useState<string | null>(null);
-  const [tries, setTries] = useState(0);
+  /** Bumped to request a fresh media URL (expired ticket, retry). */
+  const [ticket, setTicket] = useState(0);
+  const retried = useRef(false);
   const [holding, setHolding] = useState(false);
   const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -92,19 +97,34 @@ function TaskPage({ id }: { id: string }) {
   // Dialogs sit over the buttons and the key handler is off while one is open.
   const canAct = live && !busy;
 
+  // Whenever the URL goes, the image goes back to blurred and grayscale: a re-claim or
+  // retry must pass the reveal (and its audit row, and the graphic hold) again.
+  const dropMedia = () => {
+    setSrc(null);
+    setRevealed(false);
+    setColour(false);
+  };
   // Media only under a live claim; the URL is dropped on leave and when the lock lapses.
   useEffect(() => {
-    if (!live || !mediaId) return setSrc(null);
+    if (!live || !mediaId) return;
     let on = true;
     api.mediaUrl(task!.id, mediaId).then(
       (u) => on && setSrc(u),
-      () => on && setFailed(true)
+      () => {
+        if (!on) return;
+        dropMedia();
+        setFailed(true);
+      }
     );
     return () => {
       on = false;
-      setSrc(null);
+      dropMedia();
     };
-  }, [api, live, task?.id, mediaId, tries]);
+  }, [api, live, task?.id, mediaId, ticket]);
+  const retryMedia = () => {
+    retried.current = false;
+    setTicket((n) => n + 1);
+  };
 
   useEffect(() => () => clearTimeout(hold.current), []);
   useEffect(() => {
@@ -186,7 +206,7 @@ function TaskPage({ id }: { id: string }) {
     run(async () => {
       const r = await api.decide(task!.id, d);
       if (r.ai_levels && "levels" in d) {
-        setFeedback(r);
+        setFeedback({ result: r, levels: d.levels as Levels }); // built from Levels in submit()
         setDialog("feedback");
       } else await advance();
     });
@@ -200,7 +220,7 @@ function TaskPage({ id }: { id: string }) {
   const reclaim = () =>
     api.claim(id).then((until) => {
       setTask((t) => t && { ...t, claimedUntil: until });
-      setTries(0);
+      retried.current = false;
     }, fail);
 
   // Keyboard map (plan §5.1). Letters by physical key, so the Hebrew layout works too.
@@ -211,7 +231,7 @@ function TaskPage({ id }: { id: string }) {
       const target = e.target as HTMLElement;
       if (target.closest?.("input, textarea")) return;
       if (/^[012]$/.test(e.key)) {
-        if (live) setLevels((l) => ({ ...l, [focus]: Number(e.key) }));
+        if (canAct) setLevels((l) => ({ ...l, [focus]: Number(e.key) }));
       } else if (e.code === "KeyR") {
         if (!e.repeat) void (graphic && !revealed ? startHold() : toggleReveal());
       } else if (e.code === "KeyC") {
@@ -226,14 +246,18 @@ function TaskPage({ id }: { id: string }) {
       } else return;
       e.preventDefault();
     };
-    const up = (e: KeyboardEvent) => e.code === "KeyR" && endHold();
     window.addEventListener("keydown", down);
-    window.addEventListener("keyup", up);
-    return () => {
-      window.removeEventListener("keydown", down);
-      window.removeEventListener("keyup", up);
-    };
+    return () => window.removeEventListener("keydown", down);
   });
+  // Releasing R always ends a hold, dialog or not; opening a dialog ends it too.
+  useEffect(() => {
+    const up = (e: KeyboardEvent) => e.code === "KeyR" && endHold();
+    window.addEventListener("keyup", up);
+    return () => window.removeEventListener("keyup", up);
+  }, []);
+  useEffect(() => {
+    if (dialog) endHold();
+  }, [dialog]);
 
   if (failed || !task) {
     return (
@@ -245,7 +269,7 @@ function TaskPage({ id }: { id: string }) {
                 variant="pri"
                 icon="refresh"
                 onClick={() => {
-                  setTries(0);
+                  retryMedia();
                   void load();
                 }}
               >
@@ -270,11 +294,11 @@ function TaskPage({ id }: { id: string }) {
       <ProhibitedDialog busy={busy} initial={preset?.prohibited} onClose={close} onConfirm={(g) => void decide({ prohibited: g })} />
     ) : dialog === "skip" ? (
       <SkipDialog busy={busy} initial={preset?.skipReason} onClose={close} onConfirm={(r) => void skip(r)} />
-    ) : dialog === "feedback" && feedback?.ai_levels ? (
+    ) : dialog === "feedback" && feedback?.result.ai_levels ? (
       <FeedbackDialog
-        levels={levels}
-        ai={feedback.ai_levels}
-        copies={feedback.copies}
+        levels={feedback.levels}
+        ai={feedback.result.ai_levels}
+        copies={feedback.result.copies}
         onNext={() => void advance()}
         onBack={() => navigate("/review")}
       />
@@ -328,7 +352,7 @@ function TaskPage({ id }: { id: string }) {
             <LevelPicker
               value={levels}
               focus={focus}
-              disabled={!live}
+              disabled={!canAct}
               onFocus={setFocus}
               onChange={(g, n) => setLevels((l) => ({ ...l, [g]: n }))}
             />
@@ -374,7 +398,16 @@ function TaskPage({ id }: { id: string }) {
             revealed={revealed}
             colour={colour}
             graphic={graphic}
-            onError={() => (tries < 1 ? setTries(1) : setFailed(true))}
+            onError={() => {
+              // One fresh ticket (it lives 60 s), then the error screen.
+              if (!retried.current) {
+                retried.current = true;
+                setTicket((n) => n + 1);
+              } else {
+                dropMedia();
+                setFailed(true);
+              }
+            }}
           />
           <div className="c-tools">
             <Button

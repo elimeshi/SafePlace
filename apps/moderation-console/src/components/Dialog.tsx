@@ -3,12 +3,15 @@ import { Icon, type IconName } from "./Icon";
 
 function useEscapeAndFocus(onClose: () => void) {
   const ref = useRef<HTMLDivElement>(null);
+  // Parents re-render often (countdowns) with a new onClose; focus moves only once, on open.
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
     ref.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close.current();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
   return ref;
 }
 

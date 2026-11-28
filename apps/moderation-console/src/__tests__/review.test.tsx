@@ -114,3 +114,33 @@ it("shows the lock-expired banner when claimed_until passes and disables the dec
   expect(save.disabled).toBe(true);
   expect(screen.getByRole("button", { name: c.task.reclaim })).toBeTruthy();
 });
+
+it("a lapsed claim drops the image back to blurred: after re-claiming it must be revealed (and logged) again", async () => {
+  const logReveal = vi.fn(async () => {});
+  renderTask({
+    logReveal,
+    get: async () => task({ claimedUntil: new Date(Date.now() + 1200).toISOString() }),
+    claim: async () => new Date(Date.now() + 600_000).toISOString(),
+  });
+  fireEvent.click(await button(c.task.reveal));
+  expect(await screen.findByText(c.task.stamp.gray)).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: c.task.reclaim }, { timeout: 2500 }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: c.task.reclaim })).toBeNull());
+  expect(screen.getByText(c.task.stamp.blurred)).toBeTruthy();
+  expect(logReveal).toHaveBeenCalledTimes(1);
+});
+
+it("after deciding one image, a claimable sibling is claimed and opened", async () => {
+  const siblings: ReviewTask["siblings"] = [
+    { taskId: "t1", mediaId: "m1", position: 1, state: "mine" },
+    { taskId: "t2", mediaId: "m2", position: 2, state: "claimable" },
+  ];
+  const claim = vi.fn(async () => new Date(Date.now() + 600_000).toISOString());
+  const get = vi.fn(async (id: string) => task({ id, siblings }));
+  renderTask({ get, claim, decide: async () => ({ decision_id: "d", copies: 0, ai_levels: null }) });
+  const save = await button(c.task.save);
+  for (const g of CONTENT_GROUPS) pick(g, "0");
+  fireEvent.click(save);
+  await waitFor(() => expect(get).toHaveBeenCalledWith("t2"));
+  expect(claim).toHaveBeenCalledWith("t2");
+});

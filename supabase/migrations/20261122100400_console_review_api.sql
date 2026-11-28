@@ -387,7 +387,8 @@ $$;
 -- siblings: every media item of the parent in position order, with state
 -- `mine` (the caller holds an open task on it; taskId set), `claimable` (an
 -- open task nobody holds that the caller may take, e.g. a report that arrived
--- after the claim; review_claim on any held task picks it up), `unavailable`
+-- after the claim; taskId set so the client can claim it; review_claim on any
+-- held task picks it up too), `unavailable`
 -- (open, but held by someone else, skipped by the caller or barred by two
 -- pairs of eyes) or `decided` (nothing open on it).
 create function console.review_get(p_task_id uuid)
@@ -423,15 +424,9 @@ begin
                 from public.media_items m where m.id = q.media_item_id),
     'siblings', (
       select coalesce(jsonb_agg(jsonb_build_object(
-               'taskId', mine.id, 'mediaId', s.media_item_id, 'position', s.pos,
+               'taskId', coalesce(mine.id, cl.id), 'mediaId', s.media_item_id, 'position', s.pos,
                'state', case when mine.id is not null then 'mine'
-                             when exists (select 1 from moderation.review_queue t
-                                           where t.media_item_id = s.media_item_id and t.status <> 'resolved'
-                                             and (t.claimed_until is null or t.claimed_until <= now())
-                                             and not exists (select 1 from moderation.review_skips k
-                                                              where k.task_id = t.id and k.reviewer_id = auth.uid())
-                                             and not moderation.review_is_prior_decider(t))
-                             then 'claimable'
+                             when cl.id is not null then 'claimable'
                              when exists (select 1 from moderation.review_queue t
                                            where t.media_item_id = s.media_item_id and t.status <> 'resolved')
                              then 'unavailable' else 'decided' end
@@ -442,7 +437,17 @@ begin
            where t.media_item_id = s.media_item_id and t.status <> 'resolved'
              and t.claimed_by = auth.uid() and t.claimed_until > now()
            order by t.sla_due_at, t.id limit 1
-        ) mine on true)
+        ) mine on true
+        left join lateral (
+          select t.id from moderation.review_queue t
+           where mine.id is null
+             and t.media_item_id = s.media_item_id and t.status <> 'resolved'
+             and (t.claimed_until is null or t.claimed_until <= now())
+             and not exists (select 1 from moderation.review_skips k
+                              where k.task_id = t.id and k.reviewer_id = auth.uid())
+             and not moderation.review_is_prior_decider(t)
+           order by t.sla_due_at, t.id limit 1
+        ) cl on true)
   );
   if v_mode = 'shown' then
     v_view := v_view || jsonb_build_object('aiLevels', q.ai_levels);
