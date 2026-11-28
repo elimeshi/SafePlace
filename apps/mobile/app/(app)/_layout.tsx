@@ -7,6 +7,7 @@ import { useSession } from "@/session/SessionProvider";
 import { Splash } from "@/session/Splash";
 import { inFixtureMode } from "@/screens/feed/fixtures";
 import { TabBarHeightContext } from "@/screens/feed/shell";
+import { RestrictionProvider } from "@/screens/restriction/RestrictionProvider";
 
 /** Tab key -> the route it opens. Any other route (compose, post, group, ...) is full-screen, without the bar. */
 const ROUTE_OF: Record<TabKey, string> = { home: "index", search: "search", profile: "profile" };
@@ -51,10 +52,13 @@ export default function AppLayout() {
     <DirectionProvider value="rtl">
       <TabBarHeightContext.Provider value={tabBarHeight}>
         <DirView dir="rtl" style={{ flex: 1 }}>
-          <Tabs
-            screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: theme.colors.background } }}
-            tabBar={(props) => <AppTabBar {...props} onHeight={setTabBarHeight} />}
-          />
+          {/* A banned account sees only the banned screen; a suspended one gets the blocked sheet. */}
+          <RestrictionProvider>
+            <Tabs
+              screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: theme.colors.background } }}
+              tabBar={(props) => <AppTabBar {...props} onHeight={setTabBarHeight} />}
+            />
+          </RestrictionProvider>
         </DirView>
       </TabBarHeightContext.Provider>
     </DirectionProvider>

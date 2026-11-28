@@ -15,6 +15,7 @@ import {
 } from "@safeplace/api-client";
 import { isAudienceSetValid, type ContentAudience, type ContentExposure } from "@safeplace/visibility-policy";
 import { supabase } from "@/lib/supabase";
+import { useRestriction } from "@/screens/restriction/context";
 import { composeReducer, initialComposeState, mayPublishNow } from "./composeState";
 import { entryToSource, type ComposeContext } from "./data";
 import type { ComposeHandlers } from "./ComposeView";
@@ -38,6 +39,7 @@ export function useComposeController(ctx: ComposeContext) {
   const [state, dispatch] = useReducer(composeReducer, ctx.initialAudiences, initialComposeState);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const { guard, guardFresh, handleWriteError } = useRestriction();
   const draftRef = useRef<Promise<string> | null>(null);
   const publishedRef = useRef(false);
 
@@ -127,15 +129,17 @@ export function useComposeController(ctx: ComposeContext) {
       const id = mediaIds[0]!;
       if (stateRef.current.media) dispatch({ type: "mediaAttached", mediaId: id });
       else await removeMedia(supabase, id); // removed while it was uploading
-    } catch {
-      dispatch({ type: "mediaFailed" });
+    } catch (e) {
+      dispatch((await handleWriteError(e)) ? { type: "mediaRemoved" } : { type: "mediaFailed" });
     }
-  }, [ctx.userId, ensureDraft]);
+  }, [ctx.userId, ensureDraft, handleWriteError]);
 
   const publish = useCallback(async () => {
     const s = stateRef.current;
     if (!mayPublishNow(s)) return;
     dispatch({ type: "publishStart" });
+    // Ask the server first: a suspended account's draft update would be filtered out silently, not refused.
+    if (await guardFresh("post")) return dispatch({ type: "publishBlocked" });
     try {
       const postId = await ensureDraft();
       await updateDraft(supabase, postId, { text: s.text, locationTag: s.locationTag });
@@ -143,10 +147,10 @@ export function useComposeController(ctx: ComposeContext) {
       await publishDraft(supabase, postId);
       publishedRef.current = true;
       leave();
-    } catch {
-      dispatch({ type: "publishFailed" });
+    } catch (e) {
+      dispatch({ type: (await handleWriteError(e)) ? "publishBlocked" : "publishFailed" });
     }
-  }, [ensureDraft, leave]);
+  }, [ensureDraft, leave, guardFresh, handleWriteError]);
 
   const handlers: ComposeHandlers = useMemo(
     () => ({
@@ -159,7 +163,7 @@ export function useComposeController(ctx: ComposeContext) {
       onOpenPicker: () => dispatch({ type: "picker", open: true }),
       onClosePicker: () => dispatch({ type: "picker", open: false }),
       onAudiences: (audiences) => dispatch({ type: "audiences", audiences }),
-      onPickMedia: () => void pickMedia(),
+      onPickMedia: () => guard("media_upload", () => void pickMedia()),
       onRemoveMedia: dropMedia,
       onLocationOpen: () => dispatch({ type: "locationEdit", open: true }),
       onLocationSet: (name) => dispatch({ type: "locationSet", name }),
@@ -176,7 +180,7 @@ export function useComposeController(ctx: ComposeContext) {
       },
       onDismissToast: () => dispatch({ type: "dismissToast" }),
     }),
-    [discard, leave, publish, pickMedia, dropMedia, fail]
+    [discard, leave, publish, pickMedia, dropMedia, fail, guard]
   );
 
   return { state, handlers };

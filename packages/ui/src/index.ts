@@ -2,6 +2,7 @@
 export * from "./theme";
 export * from "./motion";
 export * from "./foundation/GradientFill";
+export * from "./foundation/FlowTextInput";
 export * from "./foundation/direction";
 export { cssGradientVector, type GradientVector } from "./foundation/gradient";
 export { assistant, rubik, lh, tintOnWhite } from "./foundation/style";

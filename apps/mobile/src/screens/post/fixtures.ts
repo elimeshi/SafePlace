@@ -158,6 +158,25 @@ export const SCENES: Record<string, Scene> = {
   ownProcessing: { data: base(view({ media: [media("m1", "unclassified")] }, { authorId: ME, media: [media("m1", "unclassified")] })), comments: page([]) },
   ownReview: { data: base(view({ media: [media("m1", "pending_review")] }, { authorId: ME, media: [media("m1", "pending_review")] })), comments: page([]) },
   ownNotice: { data: base(view({ media: [media("m1", "contains_women", { levels: SEX_ONLY })] }, { authorId: ME, media: [media("m1", "contains_women", { levels: SEX_ONLY })] })), comments: page([]) },
+  // Phase 8 lab mRemovedMedia: own post whose media a reviewer removed (never served, not even to the uploader).
+  removedMedia: {
+    data: base(
+      view(
+        { source: { kind: "public" }, media: [media("m1", "removed", { filtered: true, url: null })] },
+        {
+          authorId: ME,
+          text: "תראו מה קרה אתמול בצומת.",
+          audiences: [{ kind: "public" }],
+          createdAt: ago(25 * 60),
+          publishedAt: ago(25 * 60),
+          media: [media("m1", "removed", { filtered: true, url: null })],
+          stats: { likeCount: 3, commentCount: 1, viewerLiked: false, viewerSaved: false },
+        }
+      )
+    ),
+    comments: page([]),
+    init: { hideEmptyNote: true },
+  },
   // Somebody else's post whose media this viewer's filter withholds.
   filtered: { data: base(view({ media: [media("m1", "contains_women", { filtered: true, url: null })] })), comments: MAIN },
 };

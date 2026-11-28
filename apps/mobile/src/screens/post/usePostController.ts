@@ -4,6 +4,7 @@ import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
 import type { Comment, MediaView, ReportTargetType } from "@safeplace/api-client";
 import { feedbackCopy } from "@safeplace/ui";
+import { useRestriction } from "@/screens/restriction/context";
 import { postCopy } from "./copy";
 import type { OutgoingImage, PostBackend, ScreenData } from "./data";
 import {
@@ -78,6 +79,7 @@ export function usePostController(backend: PostBackend, postId: string, init: De
   const initReply = useRef(init.replyToCommentId);
 
   const flash = useCallback((message: string) => setToast(message), []);
+  const { handleWriteError } = useRestriction();
 
   const applyScreen = useCallback((data: ScreenData) => {
     setLoad({ status: "ready", data });
@@ -170,11 +172,12 @@ export function usePostController(backend: PostBackend, postId: string, init: De
     async (fn: () => Promise<void>) => {
       try {
         await fn();
-      } catch {
-        flash(postCopy.toast.failed);
+      } catch (e) {
+        // An enforcement failure opens the blocked sheet instead of a generic error (plan §5.2).
+        if (!(await handleWriteError(e))) flash(postCopy.toast.failed);
       }
     },
-    [flash]
+    [flash, handleWriteError]
   );
 
   const toggleLike = () => {

@@ -11,6 +11,7 @@ import {
   type IconName,
 } from "@safeplace/ui";
 import { contentNoticeProps } from "@/lib/contentNotice";
+import { restrictionCopy } from "@/screens/restriction/copy";
 import { feedScreenCopy } from "./copy";
 import { fixtureMediaSlot } from "./fixtures";
 import { FOLD_LINES, primaryMedia, toCardProps, type MapOptions } from "./viewModel";
@@ -92,6 +93,9 @@ export function FeedPost({
     <PostCard
       post={c.data}
       filtered={c.filtered}
+      filteredLabel={c.removed ? restrictionCopy.removedMedia.title : undefined}
+      filteredHint={c.removed ? restrictionCopy.removedMedia.message : undefined}
+      filteredIcon={c.removed ? "eye-off" : undefined}
       mediaSlot={fixtureMediaSlot(c.data.media) ?? undefined}
       mediaHeight={mediaHeight}
       stateStrip={strip}

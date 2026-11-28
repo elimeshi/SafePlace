@@ -34,6 +34,8 @@ import { nextCollapsed, shouldShowFollowRail } from "./scroll";
 import { SheetHost, StatusBand, useTabBarHeight } from "./shell";
 import type { FeedEntry } from "./types";
 import { useFeed } from "./useFeed";
+import { useRestriction } from "@/screens/restriction/context";
+import { SuspensionBanner } from "@/screens/restriction/SuspensionBanner";
 import { toSpaceProps } from "./viewModel";
 
 type Sheet =
@@ -71,6 +73,7 @@ export function FeedScreen() {
   const { user } = useSession();
   const scene = useFixtureScene();
   const tabBarHeight = useTabBarHeight();
+  const restriction = useRestriction();
 
   const makeApi = useRef<() => Promise<FeedApi>>(() =>
     scene
@@ -179,9 +182,11 @@ export function FeedScreen() {
   const hasSpaces = showZones && spaceCards.length > 0;
   const opts = { now, isIcon };
 
+  // "+" and "create a post" open the blocked sheet while suspended (plan §5.2).
+  const openPlus = () => restriction.guard("post", () => setSheet({ type: "plus" }));
   const rails = showZones ? (
         <>
-          <StatusesRail onCreate={() => setSheet({ type: "plus" })} />
+          <StatusesRail onCreate={openPlus} />
           {hasSpaces ? (
             <SpacesRail>
               {spaceCards.map((c) => {
@@ -206,6 +211,10 @@ export function FeedScreen() {
           ) : null}
         </>
   ) : null;
+  const banner =
+    restriction.surface === "suspended" && restriction.restriction.until ? (
+      <SuspensionBanner until={restriction.restriction.until} onDetails={restriction.openSheet} />
+    ) : null;
   const zones = (
     <>
       <AppBar />
@@ -245,9 +254,10 @@ export function FeedScreen() {
     body = (
       <>
         <AppBar />
-        <StatusesRail emptyHint={null} onCreate={() => setSheet({ type: "plus" })} />
+        <StatusesRail emptyHint={null} onCreate={openPlus} />
         {hasSpaces ? rails : null}
-        <EmptyState variant="empty" onAction={() => go("/compose")} />
+        {banner}
+        <EmptyState variant="empty" onAction={() => restriction.guard("post", () => go("/compose"))} />
       </>
     );
   } else {
@@ -256,6 +266,7 @@ export function FeedScreen() {
         <CollapsibleZones key={String(hasSpaces)} collapsed={collapsed} strip={<CollapsedStrip onPress={() => setExpandedOver(true)} />}>
           {zones}
         </CollapsibleZones>
+        {banner}
         <View style={{ flex: 1 }}>
           <FlatList
             data={entries}
