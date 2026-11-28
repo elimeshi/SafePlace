@@ -62,7 +62,7 @@ plumbing (P).
     meaning is visible without switching);
   - Q3 settings / personal-area lists: **flat full-width rows** (Eli 2026-11-28);
   - Q4 grid spacing: **2 px gutters**;
-  - Q5 "send message" on another user's profile: greyed "בקרוב" / hidden (open);
+  - Q5 "send message" on another user's profile: **greyed "בקרוב"**;
   - Q6 post width: **full width, everywhere** (Eli 2026-11-28: wider media, as on
     Instagram): no radius, media edge to edge, an 8 px ground separator between posts;
     loading skeletons follow. Supersedes the Phase 4 soft card for posts on every
@@ -519,7 +519,7 @@ wording):
 
 ## 11. Open questions
 
-- Lab panel Q5 ("send message" greyed or hidden).
+- None visual. The §9 copy drafts wait for Eli.
 - The copy drafts in §9.
 
 ## Progress log
@@ -564,4 +564,4 @@ wording):
     but kept the radius).
   - Implementation adds a step: `packages/ui` `PostCard` + `Skeleton` and the feed list
     go full width, verified against the re-exported Phase 4 references.
-- Open: Q5, the §9 copy drafts, then the lock.
+- Q5 locked: greyed "בקרוב". All visual questions locked; open: the §9 copy drafts, then the lock.
