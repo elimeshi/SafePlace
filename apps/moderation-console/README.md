@@ -1,15 +1,18 @@
-# apps/moderation-console (not yet started)
+# apps/moderation-console
 
-The internal tool human moderators use to work the review queue described
-in `docs/architecture/moderation-pipeline.md` §4 ("Human review queue") and
-`docs/product/07-moderation-spec.md`. Explicitly future work — the current
-priority (see `docs/decisions/0003-first-push-scope.md`) is the end-user
-mobile app.
+The staff console (Phase 8, ADR 0021): a `/review` area where the hired team
+classifies media, and an `/admin` area where admins judge people. One Vite +
+React DOM SPA, RTL Hebrew, desktop-first (1440x900, usable down to 1280).
 
-When this is started, it should consume `@safeplace/api-client` and
-`@safeplace/shared-types` like any other app, and its access patterns
-(staff-only, sees unfiltered/flagged content by design) need their own
-Row-Level Security policies — do not reuse end-user RLS policies for staff
-access; moderators legitimately need to see content regular viewers don't,
-which is a different, explicit exception from the Family Space exception
-in `docs/architecture/visibility-model.md` §8.
+- Run: `pnpm console` from the repo root. Needs `VITE_SUPABASE_URL` and
+  `VITE_SUPABASE_ANON_KEY` in `apps/moderation-console/.env.local`.
+- Dev fixtures (no backend): `?fixture=login|mfa|mfaEnroll|deactivated|reviewer|admin|adminInReview`,
+  e.g. `http://localhost:5180/admin/cases?fixture=reviewer` shows "no access".
+- Styles: `src/theme/console.css` is the locked lab's CSS
+  (`docs/design/phase-8-admin/admin-lab.html`). `src/theme/tokens.css` is
+  generated from `@safeplace/design-tokens` by `pnpm tokens`; a test fails
+  when it is stale.
+- Copy: `src/copy/*.ts` (ADR 0007). No Hebrew literals in components.
+- Data: screens use the interfaces in `src/api/`. Staff reach data only
+  through `console.*` RPCs, which re-check role, active and aal2 in SQL; the
+  route guards here are defence in depth.

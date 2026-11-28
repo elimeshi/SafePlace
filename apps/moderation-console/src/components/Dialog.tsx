@@ -1,0 +1,81 @@
+import { useEffect, useId, useRef, type ReactNode } from "react";
+import { Icon, type IconName } from "./Icon";
+
+function useEscapeAndFocus(onClose: () => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return ref;
+}
+
+/**
+ * Lab `.c-scrim` + `.c-dialog`. Pass it as the Shell's `overlay` so it covers the
+ * whole frame. No entrance animation (the lab has none), so nothing to reduce.
+ */
+export function Dialog({
+  title,
+  icon,
+  tone,
+  wide,
+  footer,
+  onClose,
+  children,
+}: {
+  title: ReactNode;
+  icon?: IconName;
+  tone?: "dng" | "amb";
+  wide?: boolean;
+  footer?: ReactNode;
+  onClose: () => void;
+  children?: ReactNode;
+}) {
+  const ref = useEscapeAndFocus(onClose);
+  const titleId = useId();
+  return (
+    <div className="c-scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className={`c-dialog${wide ? " wide" : ""}`}>
+        <h2 id={titleId}>
+          {icon && (
+            <span className={`ic${tone ? ` ${tone}` : ""}`}>
+              <Icon name={icon} />
+            </span>
+          )}
+          {title}
+        </h2>
+        {children}
+        {footer && <div className="foot">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+
+/** Lab `.c-drawer`, docked to the inline end (left in RTL). */
+export function Drawer({
+  title,
+  closeLabel,
+  onClose,
+  children,
+}: {
+  title: ReactNode;
+  closeLabel: string;
+  onClose: () => void;
+  children?: ReactNode;
+}) {
+  const ref = useEscapeAndFocus(onClose);
+  const titleId = useId();
+  return (
+    <div ref={ref} tabIndex={-1} role="dialog" aria-labelledby={titleId} className="c-drawer">
+      <h2 id={titleId}>
+        {title}
+        <button type="button" className="x" aria-label={closeLabel} onClick={onClose}>
+          <Icon name="x" />
+        </button>
+      </h2>
+      {children}
+    </div>
+  );
+}
