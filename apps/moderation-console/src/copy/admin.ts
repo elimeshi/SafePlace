@@ -443,6 +443,7 @@ export const adminCopy = {
       "staff.invite": "הזמנת איש צוות",
       "staff.role": "שינוי תפקיד",
       "staff.deactivate": "השבתת איש צוות",
+      "staff.reactivate": "הפעלה מחדש של איש צוות",
     } as Record<string, string>,
     targets: {
       "case": "תיק",
@@ -555,6 +556,7 @@ export const settingsCopy = {
     ladder: ["סולם העונשים", "העונש לפי מספר הנקודות הפעילות"],
     removed_media_hold_days: ["שמירת מדיה שהוסרה", "ימים עד מחיקה, כשאין עיכוב משפטי"],
     audit_retention_days: ["שמירת יומן הפעולות", "ימים (ממתין לאישור משפטי)"],
+    price_per_1k: ["מחירון להערכת עלות", ""],
     abuse_window_days: ["חלון הבדיקה", "ימים אחורה שבהם נספרים האותות"],
     abuse_reports_filed_min: ["מינימום דיווחים", "דיווחים שמשתמש הגיש בחלון, לפני שנבדק אחוז הדחייה"],
     abuse_dismissed_ratio_min: ["סף דיווחים שנדחו", "חלק מהדיווחים שנדחו שמעליו נפתח תיק דפוס"],
@@ -582,6 +584,11 @@ export const settingsCopy = {
       sla: "השינוי חל על פריטים חדשים בלבד. מועדי יעד שכבר נקבעו לא ישתנו.",
     } as Record<string, string>,
   },
+  /** Not in the lab: the cost estimate's price list (moderation_config.price_per_1k), per model id. */
+  prices: {
+    title: "מחירון להערכת עלות",
+    sub: "מחיר ל-1,000 לכל מודל, לחישוב הערכת העלות בלוח הבקרה. שדה ריק מסיר את המודל.",
+  },
   /** Not in the lab: the abuse tab before any threshold exists. */
   abuseEmpty: "אין עדיין הגדרות דפוסים.",
   /** Not in the lab (plan §10 q7): the SLA pause calendar. */
@@ -602,6 +609,7 @@ export const settingsCopy = {
     self: "אי אפשר לשנות את החשבון שלך.",
     last_senior: "חייב להישאר לפחות מנהל בכיר פעיל אחד.",
     deactivated: "החשבון כבר הושבת.",
+    already_active: "החשבון כבר פעיל.",
     locked: "ההגדרה הזו נעולה.",
     unchanged: "הערך לא השתנה.",
     needs_reason: "צריך לכתוב נימוק.",
@@ -619,9 +627,8 @@ export const staffCopy = {
   mfaOn: "פעיל",
   mfaOff: "טרם הוגדר",
   state: { active: "פעיל", invited: "הוזמן", inactive: "הושבת" },
-  actions: { role: "תפקיד", deactivate: "השבתה" },
-  /** Not in the lab: staff management is senior-only (plan §3.2). */
-  seniorOnly: "ניהול אנשי הצוות פתוח למנהלים בכירים בלבד.",
+  /** "הפעלה מחדש" is not in the lab. */
+  actions: { role: "תפקיד", deactivate: "השבתה", reactivate: "הפעלה מחדש" },
   form: {
     name: "שם לתצוגה",
     role: "תפקיד",
@@ -641,8 +648,8 @@ export const staffCopy = {
   copy: "העתקה",
   /** Not in the lab. */
   copied: "הועתק",
-  /** Verbatim from the lab; Supabase's invite link lasts the Auth OTP expiry (1 h by default), see the README. */
-  hint: "הקישור חד-פעמי ותקף 24 שעות. אנחנו לא שולחים מייל. בכניסה הראשונה איש הצוות יגדיר סיסמה ואימות דו-שלבי.",
+  /** Not in the lab as written: the lab says 24 hours; Supabase's invite link lasts 1 hour (Auth OTP expiry default). */
+  hint: "הקישור חד-פעמי ותקף שעה אחת. אנחנו לא שולחים מייל. בכניסה הראשונה איש הצוות יגדיר סיסמה ואימות דו-שלבי.",
   done: "סיום",
   /** Not in the lab. */
   roleDialog: { title: "שינוי תפקיד", save: "שמירה" },
@@ -651,5 +658,11 @@ export const staffCopy = {
     title: "השבתת איש צוות",
     body: (name: string) => `${name} יאבד את הגישה לקונסולה מיד. משימות ותיקים שבידיו יחזרו לתור.`,
     confirm: "השבתה",
+  },
+  /** Not in the lab. */
+  reactivateDialog: {
+    title: "הפעלה מחדש של איש צוות",
+    body: (name: string) => `${name} יקבל שוב גישה לקונסולה, באותו תפקיד ועם אותו אימות דו-שלבי.`,
+    confirm: "הפעלה מחדש",
   },
 } as const;

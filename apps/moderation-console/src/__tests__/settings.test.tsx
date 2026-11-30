@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { settingsErrorCode, type ConfigSnapshot, type SettingsApi } from "../api/settings";
+import { settingsErrorCode, type ConfigSnapshot, type SettingsApi, type StaffMember } from "../api/settings";
 import { settingsCopy as s, staffCopy } from "../copy/admin";
 import { SettingsProvider, type SettingsPreset } from "../pages/admin/SettingsContext";
 import { SettingsPage } from "../pages/admin/SettingsPage";
@@ -52,10 +52,34 @@ describe("settings", () => {
     expect(screen.queryByRole("button", { name: s.saveOpen })).toBeNull();
   });
 
-  it("staff management is closed to a plain admin without calling the server", async () => {
-    const list = vi.fn(async () => []);
-    show(fakeSettings({ staff: list }), <StaffPage />, "admin");
-    expect(await screen.findByText(staffCopy.seniorOnly)).toBeTruthy();
-    expect(list).not.toHaveBeenCalled();
+  const member = (active: boolean): StaffMember => ({
+    user_id: "u1",
+    display_name: "Dan",
+    email: "dan@…",
+    role: "reviewer",
+    active,
+    mfa: true,
+    last_sign_in_at: null,
+    created_at: "2026-11-01T00:00:00Z",
+    deactivated_at: null,
+    is_me: false,
+  });
+
+  it("admins read the staff list without any action", async () => {
+    show(fakeSettings({ staff: async () => [member(true)] }), <StaffPage />, "admin");
+    expect(await screen.findByText("Dan")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: staffCopy.invite })).toBeNull();
+    expect(screen.queryByRole("button", { name: staffCopy.actions.deactivate })).toBeNull();
+  });
+
+  it("a senior reactivates a deactivated member only with a reason", async () => {
+    const reactivate = vi.fn(async () => {});
+    show(fakeSettings({ staff: async () => [member(false)], reactivate }), <StaffPage />);
+    fireEvent.click(await screen.findByRole("button", { name: staffCopy.actions.reactivate }));
+    const confirm = screen.getAllByRole("button", { name: staffCopy.reactivateDialog.confirm }).at(-1) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(s.confirm.reason), { target: { value: "back from leave" } });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(reactivate).toHaveBeenCalledWith("u1", "back from leave"));
   });
 });

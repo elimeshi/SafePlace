@@ -340,8 +340,11 @@ describe("settings and staff wrapper", () => {
     expect(Object.keys(team[0]!).sort()).toEqual(
       ["active", "created_at", "deactivated_at", "display_name", "email", "is_me", "last_sign_in_at", "mfa", "role", "user_id"]
     );
-    await settings(STAFF.senior).setRole(STAFF.reviewer2, "admin");
-    await settings(STAFF.senior).setRole(STAFF.reviewer2, "reviewer");
+    await settings(STAFF.senior).setRole(STAFF.reviewer2, "admin", "promote");
+    await settings(STAFF.senior).setRole(STAFF.reviewer2, "reviewer", "undo");
+    await settings(STAFF.senior).deactivate(STAFF.reviewer2, "left");
+    await settings(STAFF.senior).reactivate(STAFF.reviewer2, "back");
+    expect((await settings(STAFF.admin).staff()).find((m) => m.user_id === STAFF.senior)!.email).toBe("senior@…");
   });
 
   it.each<[string, () => Promise<unknown>, SettingsErrorCode]>([
@@ -349,9 +352,11 @@ describe("settings and staff wrapper", () => {
     ["the locked region blur", () => settings(STAFF.senior).setConfig("region_blur_enabled", true, "x"), "locked"],
     ["a value out of range", () => settings(STAFF.senior).setConfig("batch_size", 999, "x"), "invalid"],
     ["no reason", () => settings(STAFF.senior).setConfig("batch_size", 30, " "), "needs_reason"],
-    ["an admin listing staff", () => settings(STAFF.admin).staff(), "forbidden"],
-    ["demoting yourself", () => settings(STAFF.senior).setRole(STAFF.senior, "admin"), "self"],
-    ["an unknown member", () => settings(STAFF.senior).deactivate(randomUUID()), "not_found"],
+    ["a reviewer listing staff", () => settings(STAFF.reviewer).staff(), "forbidden"],
+    ["reactivating an active member", () => settings(STAFF.senior).reactivate(STAFF.admin, "x"), "already_active"],
+    ["deactivating without a reason", () => settings(STAFF.senior).deactivate(STAFF.admin, " "), "needs_reason"],
+    ["demoting yourself", () => settings(STAFF.senior).setRole(STAFF.senior, "admin", "x"), "self"],
+    ["an unknown member", () => settings(STAFF.senior).deactivate(randomUUID(), "x"), "not_found"],
   ])("%s -> %s", async (_, call, code) => {
     const error: unknown = await call().then(() => null, (e: unknown) => e);
     expect(error).toBeInstanceOf(SettingsError);

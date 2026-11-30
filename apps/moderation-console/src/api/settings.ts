@@ -25,7 +25,7 @@ export interface SlaPause {
   label: string | null;
 }
 
-/** `staff_list`: staff data only, never app data. */
+/** `staff_list`: staff data only, never app data. Admins get the email masked ("eli@…"). */
 export interface StaffMember {
   user_id: string;
   display_name: string;
@@ -50,6 +50,7 @@ export type SettingsErrorCode =
   | "self"
   | "last_senior"
   | "deactivated"
+  | "already_active"
   | "locked"
   | "unchanged"
   | "needs_reason"
@@ -72,8 +73,10 @@ export interface SettingsApi {
   addPause(startsAt: string, endsAt: string, label: string | null, reason: string): Promise<void>;
   removePause(id: string, reason: string): Promise<void>;
   staff(): Promise<StaffMember[]>;
-  setRole(userId: string, role: StaffRole): Promise<void>;
-  deactivate(userId: string): Promise<void>;
+  /** Role changes, deactivation and reactivation each need a reason (audit_log.reason). */
+  setRole(userId: string, role: StaffRole, reason: string): Promise<void>;
+  deactivate(userId: string, reason: string): Promise<void>;
+  reactivate(userId: string, reason: string): Promise<void>;
   invite(email: string, role: StaffRole, displayName: string): Promise<InviteResult>;
 }
 
@@ -84,7 +87,8 @@ export function settingsErrorCode(error: { code?: string; message?: string }): S
     case "42501":
       return /your own/.test(msg) ? "self" : "forbidden";
     case "55000":
-      return /last active senior/.test(msg) ? "last_senior" : "deactivated";
+      if (/last active senior/.test(msg)) return "last_senior";
+      return /already active/.test(msg) ? "already_active" : "deactivated";
     case "22023":
       if (/locked/.test(msg)) return "locked";
       if (/unchanged/.test(msg)) return "unchanged";
@@ -119,8 +123,9 @@ export function supabaseSettingsApi(supabase: SupabaseClient, pipelineBase: stri
       rpc("sla_pause_add", { p_starts_at: startsAt, p_ends_at: endsAt, p_label: label, p_reason: reason }),
     removePause: (id, reason) => rpc("sla_pause_remove", { p_id: id, p_reason: reason }),
     staff: () => rpc("staff_list"),
-    setRole: (userId, role) => rpc("staff_set_role", { p_user_id: userId, p_role: role }),
-    deactivate: (userId) => rpc("staff_deactivate", { p_user_id: userId }),
+    setRole: (userId, role, reason) => rpc("staff_set_role", { p_user_id: userId, p_role: role, p_reason: reason }),
+    deactivate: (userId, reason) => rpc("staff_deactivate", { p_user_id: userId, p_reason: reason }),
+    reactivate: (userId, reason) => rpc("staff_reactivate", { p_user_id: userId, p_reason: reason }),
     async invite(email, role, displayName) {
       let res: Response;
       try {

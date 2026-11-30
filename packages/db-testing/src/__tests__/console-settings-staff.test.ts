@@ -63,6 +63,7 @@ describe("settings", () => {
     await set(STAFF.senior, "ladder", ["warning", "suspension_7d"]);
     await set(STAFF.senior, "escalation_model_id", "claude-sonnet-5-5");
     await set(STAFF.senior, "escalation_model_id", null);
+    await set(STAFF.senior, "price_per_1k", { "claude-haiku-5-5": 1.2, "claude-sonnet-5-5": 0 });
     // A column another migration adds is a setting with no change here, validated by its own check.
     await set(STAFF.senior, "abuse_message_requests_min", 3);
     await set(STAFF.senior, "abuse_message_requests_min", null);
@@ -84,6 +85,10 @@ describe("settings", () => {
     ["a blank model id", "model_id", "  ", "tuning", /invalid value/],
     ["no reason", "claim_minutes", 15, "  ", /needs a reason/],
     ["no change", "claim_minutes", 10, "tuning", /unchanged/],
+    ["a price list that is not an object", "price_per_1k", [1], "tuning", /invalid value/],
+    ["a negative price", "price_per_1k", { m: -1 }, "tuning", /invalid value/],
+    ["a price that is not a number", "price_per_1k", { m: "1" }, "tuning", /invalid value/],
+    ["a blank model id in the price list", "price_per_1k", { " ": 1 }, "tuning", /invalid value/],
   ])("refuses %s", async (_, key, value, reason, error) => {
     await expect(set(STAFF.senior, key, value, reason)).rejects.toThrow(error);
   });
@@ -104,21 +109,29 @@ describe("settings", () => {
 });
 
 describe("staff management", () => {
-  it("lists staff (email, 2FA, last sign-in) to senior admins only", async () => {
+  it("lists staff (email, 2FA, last sign-in): full email for senior admins, masked for admins, none for reviewers", async () => {
     await raw(`insert into auth.mfa_factors (user_id, status) values ($1, 'verified'), ($2, 'unverified')`, [STAFF.admin, STAFF.reviewer]);
     const rows = await db.asStaff(STAFF.senior, (q) => q.query<J>(`select * from console.staff_list()`)).then((r) => r.rows);
     expect(rows[0]).toMatchObject({ user_id: STAFF.senior, role: "senior_admin", is_me: true });
     expect(rows.find((r) => r.user_id === STAFF.admin)).toMatchObject({ email: "admin@staff.test", mfa: true, active: true });
     expect(rows.find((r) => r.user_id === STAFF.reviewer)!.mfa).toBe(false);
-    await expect(db.asStaff(STAFF.admin, (q) => q.query(`select * from console.staff_list()`))).rejects.toThrow(/staff access denied/);
+    const asAdmin = await db.asStaff(STAFF.admin, (q) => q.query<J>(`select * from console.staff_list()`)).then((r) => r.rows);
+    expect(asAdmin.find((r) => r.user_id === STAFF.senior)!.email).toBe("senior@…");
+    await expect(db.asStaff(STAFF.reviewer, (q) => q.query(`select * from console.staff_list()`))).rejects.toThrow(/staff access denied/);
   });
 
-  it("refuses changing or deactivating yourself; changes another member's role with an audit row", async () => {
-    await expect(call(STAFF.senior, "staff_set_role($1, 'admin')", [STAFF.senior])).rejects.toThrow(/your own/);
-    await expect(call(STAFF.senior, "staff_deactivate($1)", [STAFF.senior])).rejects.toThrow(/your own/);
-    await expect(call(STAFF.admin, "staff_set_role($1, 'reviewer')", [STAFF.reviewer2])).rejects.toThrow(/staff access denied/);
-    await call(STAFF.senior, "staff_set_role($1, 'admin')", [STAFF.reviewer2]);
-    expect(await lastAudit("staff.role")).toMatchObject({ target_id: STAFF.reviewer2, detail: { old: "reviewer", new: "admin" } });
+  it("refuses changing or deactivating yourself or without a reason; changes another member's role with an audit row", async () => {
+    await expect(call(STAFF.senior, "staff_set_role($1, 'admin', 'x')", [STAFF.senior])).rejects.toThrow(/your own/);
+    await expect(call(STAFF.senior, "staff_deactivate($1, 'x')", [STAFF.senior])).rejects.toThrow(/your own/);
+    await expect(call(STAFF.admin, "staff_set_role($1, 'reviewer', 'x')", [STAFF.reviewer2])).rejects.toThrow(/staff access denied/);
+    await expect(call(STAFF.senior, "staff_set_role($1, 'admin', ' ')", [STAFF.reviewer2])).rejects.toThrow(/needs a reason/);
+    await expect(call(STAFF.senior, "staff_deactivate($1, null)", [STAFF.reviewer2])).rejects.toThrow(/needs a reason/);
+    await call(STAFF.senior, "staff_set_role($1, 'admin', 'promoted')", [STAFF.reviewer2]);
+    expect(await lastAudit("staff.role")).toMatchObject({
+      target_id: STAFF.reviewer2,
+      reason: "promoted",
+      detail: { old: "reviewer", new: "admin" },
+    });
   });
 
   it("never removes the last active senior admin", async () => {
@@ -128,20 +141,27 @@ describe("staff management", () => {
     await raw(`update staff.members set role = 'admin' where user_id = $1`, [STAFF.reviewer2]);
   });
 
-  it("deactivation is instant and frees the member's claims", async () => {
+  it("deactivation is instant and frees the member's claims; reactivation restores access", async () => {
     const [task] = await raw<{ id: string }>(
       `insert into moderation.review_queue (reason, status, claimed_by, claimed_until)
        values ('classification_failed', 'in_review', $1, now() + interval '10 minutes') returning id`,
       [STAFF.reviewer2]
     );
-    await call(STAFF.senior, "staff_deactivate($1)", [STAFF.reviewer2]);
+    await call(STAFF.senior, "staff_deactivate($1, 'left')", [STAFF.reviewer2]);
     expect((await raw(`select claimed_by, status from moderation.review_queue where id = $1`, [task!.id]))[0]).toEqual({
       claimed_by: null,
       status: "pending",
     });
     await expect(call(STAFF.reviewer2, "config_get()")).rejects.toThrow(/staff access denied/);
-    await expect(call(STAFF.senior, "staff_deactivate($1)", [STAFF.reviewer2])).rejects.toThrow(/already deactivated/);
-    expect(await lastAudit("staff.deactivate")).toMatchObject({ target_id: STAFF.reviewer2 });
+    await expect(call(STAFF.senior, "staff_deactivate($1, 'x')", [STAFF.reviewer2])).rejects.toThrow(/already deactivated/);
+    expect(await lastAudit("staff.deactivate")).toMatchObject({ target_id: STAFF.reviewer2, reason: "left" });
+
+    await expect(call(STAFF.admin, "staff_reactivate($1, 'back')", [STAFF.reviewer2])).rejects.toThrow(/staff access denied/);
+    await expect(call(STAFF.senior, "staff_reactivate($1, '')", [STAFF.reviewer2])).rejects.toThrow(/needs a reason/);
+    await call(STAFF.senior, "staff_reactivate($1, 'back')", [STAFF.reviewer2]);
+    expect(await lastAudit("staff.reactivate")).toMatchObject({ target_id: STAFF.reviewer2, reason: "back" });
+    expect((await call(STAFF.reviewer2, "config_get()")).can_edit).toBe(false);
+    await expect(call(STAFF.senior, "staff_reactivate($1, 'again')", [STAFF.reviewer2])).rejects.toThrow(/already active/);
   });
 
   it("staff_invite_member: service role only, re-checks the inviter, records invited_by and audits", async () => {

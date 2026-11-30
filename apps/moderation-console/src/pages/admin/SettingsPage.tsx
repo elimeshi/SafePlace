@@ -210,6 +210,15 @@ export function SettingsPage() {
           </span>
         </div>
       )}
+      {tab === "pipeline" && "price_per_1k" in cfg.values && (
+        <Prices
+          prices={(value("price_per_1k") as Record<string, number> | null) ?? {}}
+          models={[cfg.values.model_id, cfg.values.escalation_model_id].filter((m): m is string => typeof m === "string" && m !== "")}
+          edit={edit}
+          now={changed("price_per_1k")}
+          onChange={(v) => put("price_per_1k", v)}
+        />
+      )}
       {tab === "sla" && <Pauses edit={edit} now={now} />}
       {edit && pending.length > 0 && (
         <div className="c-decbar">
@@ -340,6 +349,65 @@ function ConfirmDialog({
       ))}
       <Field label={s.confirm.reason} multiline autoFocus maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
     </Dialog>
+  );
+}
+
+/**
+ * Not in the locked lab: price_per_1k, one row per configured model and per
+ * model already priced. An emptied field drops that model from the list.
+ */
+function Prices({
+  prices,
+  models,
+  edit,
+  now,
+  onChange,
+}: {
+  prices: Record<string, number>;
+  models: string[];
+  edit: boolean;
+  now: string;
+  onChange: (v: Record<string, number>) => void;
+}) {
+  const ids = [...new Set([...models, ...Object.keys(prices)])];
+  return (
+    <div className="c-card" style={{ padding: "6px 22px" }}>
+      <div className="c-settingrow">
+        <div className="lbl2">
+          <b>{s.prices.title}</b>
+          <span>{s.prices.sub}</span>
+        </div>
+        <div />
+        <div className="now">{now}</div>
+      </div>
+      {ids.map((id) => (
+        <div className="c-settingrow" key={id}>
+          <div className="lbl2">
+            <b dir="ltr" style={{ textAlign: "right" }}>
+              {id}
+            </b>
+          </div>
+          <div>
+            <input
+              className="c-input"
+              type="number"
+              min={0}
+              step="any"
+              style={{ width: 120 }}
+              aria-label={id}
+              disabled={!edit}
+              value={prices[id] ?? ""}
+              onChange={(e) => {
+                const rest = { ...prices };
+                delete rest[id];
+                onChange(e.target.value === "" ? rest : { ...prices, [id]: Number(e.target.value) });
+              }}
+            />
+          </div>
+          <div />
+        </div>
+      ))}
+    </div>
   );
 }
 

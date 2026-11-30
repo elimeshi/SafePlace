@@ -59,8 +59,9 @@ lab's abstract placeholder, never a photo.
 - `src/App.tsx`: the routes and the role guard. A reviewer on `/admin/*` gets
   "no access", and the server refuses anyway.
   - `/admin` redirects to the cases in 8a.
-  - 8b: `/admin/settings` (admins read, senior admins edit) and `/admin/staff`
-    (senior admins only) are built.
+  - 8b: `/admin/settings` and `/admin/staff` are built. Admins read both (staff
+    emails come masked, as the lab shows them); senior admins edit, invite,
+    change roles, deactivate and reactivate, each change with a reason.
 - `src/api/`: the typed wrappers over `supabase.schema('console').rpc(...)`.
   There is one interface per area: `session.ts`, `review.ts`, `admin.ts`, and
   `settings.ts` (settings, SLA pauses, staff, and the invite call to the pipeline). Screens
@@ -120,8 +121,8 @@ SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... \
   pipeline's `POST /staff/invite` with the senior admin's access token and shows
   the one-time link to pass on (or a recovery link when onboarding was never
   finished). No email is sent.
-- The lab says the link lasts 24 hours; Supabase invite links last the Auth
-  email OTP expiry (1 hour by default). Set it to 86400 on hosted to match.
+- The link lasts 1 hour (Supabase's Auth email OTP expiry default); the screen
+  says so. The lab's "24 hours" was changed (lead decision 2026-11-30).
 
 ## Settings (8b)
 
@@ -129,7 +130,9 @@ SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... \
   is a setting (`console.config_get`). A senior admin saves with a reason
   (`console.config_set`, one key per call, audit-logged old → new); the column
   type and the table's check constraints are the validation.
-- Region blur and `price_per_1k` are locked (not editable here).
+- Region blur is locked (not editable here). `price_per_1k` (the cost
+  estimate's price list) must be an object of model id → non-negative number;
+  its card on the classification tab is not in the lab.
 - Settings apply to new work only: SLA deadlines are set once, at creation.
 - The SLA tab also lists the Shabbat / Yom Tov pause windows; senior admins add
   and remove them with a reason. This list is not in the locked lab.

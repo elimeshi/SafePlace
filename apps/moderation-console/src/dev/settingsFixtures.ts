@@ -39,9 +39,9 @@ const config = (): ConfigSnapshot => ({
     abuse_dismissed_ratio_min: 0.8,
     abuse_decided_min: 5,
     abuse_message_requests_min: null,
-    price_per_1k: {},
+    price_per_1k: { "claude-haiku-5-5": 1.1, "claude-sonnet-5-5": 4.5 },
   },
-  locked: ["region_blur_enabled", "price_per_1k"],
+  locked: ["region_blur_enabled"],
   can_edit: true,
   changes: { high_min: { at: today(9, 12), by_name: "אלי מ." } },
 });
@@ -83,6 +83,7 @@ export function fixtureSettingsApi(name: string): SettingsApi {
     staff: async () => staff(),
     setRole: ok,
     deactivate: ok,
+    reactivate: ok,
     invite: async (_e, role) => ({ status: "invite", role, link: "https://console.safeplace/invite#k9Qx2…T7" }),
   };
 }

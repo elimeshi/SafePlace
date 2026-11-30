@@ -25,9 +25,13 @@ const lastSeen = (at: string | null, now: number) => {
   return /^\d/.test(w) ? dmy(at) : w;
 };
 
-type Open = null | { kind: "invite" } | { kind: "role" | "deactivate"; m: StaffMember };
+type Open = null | { kind: "invite" } | { kind: "role" | "deactivate" | "reactivate"; m: StaffMember };
 
-/** Lab `aStaff` and `aInvite` (fork 5): senior admins invite, change roles and deactivate. */
+/**
+ * Lab `aStaff` and `aInvite` (fork 5, §3.2): admins read the list (emails come
+ * masked); senior admins invite, change roles, deactivate and reactivate, each
+ * change with a reason.
+ */
 export function StaffPage() {
   const role = useSession().state?.me?.role;
   const { api, preset } = useSettings();
@@ -37,9 +41,7 @@ export function StaffPage() {
   const [open, setOpen] = useState<Open>(preset?.invite ? { kind: "invite" } : null);
 
   const load = useCallback(() => api.staff().then(setRows, () => setRows("error")), [api]);
-  useEffect(() => {
-    if (senior) void load();
-  }, [senior, load]);
+  useEffect(() => void load(), [load]);
   const close = (reload: boolean) => {
     setOpen(null);
     if (reload) void load();
@@ -63,14 +65,12 @@ export function StaffPage() {
           <InviteDialog onClose={close} />
         ) : open?.kind === "role" ? (
           <RoleDialog m={open.m} onClose={close} />
-        ) : open?.kind === "deactivate" ? (
-          <DeactivateDialog m={open.m} onClose={close} />
+        ) : open ? (
+          <StateDialog kind={open.kind} m={open.m} onClose={close} />
         ) : null
       }
     >
-      {!senior ? (
-        <Empty icon="lock" title={c.seniorOnly} />
-      ) : rows === "error" ? (
+      {rows === "error" ? (
         <Empty icon="wifi" tone="dng" title={adminCopy.error.heading} body={adminCopy.error.body}>
           <Button variant="pri" icon="refresh" onClick={() => void load()}>
             {adminCopy.error.retry}
@@ -103,7 +103,12 @@ export function StaffPage() {
                 <td>{lastSeen(m.last_sign_in_at, now)}</td>
                 <td>{state === "active" ? c.state.active : <span className="c-mute">{c.state[state]}</span>}</td>
                 <td style={{ textAlign: "end" }}>
-                  {m.active && (
+                  {senior && !m.active && (
+                    <Button variant="ghost" small onClick={() => setOpen({ kind: "reactivate", m })}>
+                      {c.actions.reactivate}
+                    </Button>
+                  )}
+                  {senior && m.active && (
                     <>
                       <Button variant="ghost" small onClick={() => setOpen({ kind: "role", m })}>
                         {c.actions.role}
@@ -228,11 +233,12 @@ function InviteDialog({ onClose }: { onClose: (reload: boolean) => void }) {
 function RoleDialog({ m, onClose }: { m: StaffMember; onClose: (reload: boolean) => void }) {
   const { api } = useSettings();
   const [role, setRole] = useState<StaffRole>(m.role);
+  const [reason, setReason] = useState("");
   const [error, setError] = useState<SettingsErrorCode | null>(null);
   const [busy, setBusy] = useState(false);
   const save = () => {
     setBusy(true);
-    api.setRole(m.user_id, role).then(
+    api.setRole(m.user_id, role, reason.trim()).then(
       () => onClose(true),
       (e: unknown) => {
         setError(e instanceof SettingsError ? e.code : "network");
@@ -251,7 +257,7 @@ function RoleDialog({ m, onClose }: { m: StaffMember; onClose: (reload: boolean)
           <Button variant="ghost" onClick={() => onClose(false)}>
             {settingsCopy.cancel}
           </Button>
-          <Button variant="pri" icon="check" disabled={busy || role === m.role} onClick={save}>
+          <Button variant="pri" icon="check" disabled={busy || role === m.role || !reason.trim()} onClick={save}>
             {c.roleDialog.save}
           </Button>
         </>
@@ -262,18 +268,24 @@ function RoleDialog({ m, onClose }: { m: StaffMember; onClose: (reload: boolean)
           <Radio key={r} name="role" checked={role === r} onChange={() => setRole(r)} title={shellCopy.role[r]} />
         ))}
       </div>
+      <Field label={settingsCopy.confirm.reason} multiline maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
     </Dialog>
   );
 }
 
-/** Not in the lab. Instant: every console call re-checks `active`. */
-function DeactivateDialog({ m, onClose }: { m: StaffMember; onClose: (reload: boolean) => void }) {
+/**
+ * Not in the lab. Deactivation is instant (every console call re-checks
+ * `active`); reactivation restores the same role and 2FA. Both need a reason.
+ */
+function StateDialog({ kind, m, onClose }: { kind: "deactivate" | "reactivate"; m: StaffMember; onClose: (reload: boolean) => void }) {
   const { api } = useSettings();
+  const t = kind === "deactivate" ? c.deactivateDialog : c.reactivateDialog;
+  const [reason, setReason] = useState("");
   const [error, setError] = useState<SettingsErrorCode | null>(null);
   const [busy, setBusy] = useState(false);
   const run = () => {
     setBusy(true);
-    api.deactivate(m.user_id).then(
+    api[kind](m.user_id, reason.trim()).then(
       () => onClose(true),
       (e: unknown) => {
         setError(e instanceof SettingsError ? e.code : "network");
@@ -283,9 +295,9 @@ function DeactivateDialog({ m, onClose }: { m: StaffMember; onClose: (reload: bo
   };
   return (
     <Dialog
-      title={c.deactivateDialog.title}
-      icon="alert"
-      tone="dng"
+      title={t.title}
+      icon={kind === "deactivate" ? "alert" : "key"}
+      tone={kind === "deactivate" ? "dng" : undefined}
       onClose={() => onClose(false)}
       error={error && settingsCopy.errors[error]}
       footer={
@@ -293,13 +305,14 @@ function DeactivateDialog({ m, onClose }: { m: StaffMember; onClose: (reload: bo
           <Button variant="ghost" onClick={() => onClose(false)}>
             {settingsCopy.cancel}
           </Button>
-          <Button variant="dng" disabled={busy} onClick={run}>
-            {c.deactivateDialog.confirm}
+          <Button variant={kind === "deactivate" ? "dng" : "pri"} disabled={busy || !reason.trim()} onClick={run}>
+            {t.confirm}
           </Button>
         </>
       }
     >
-      <p>{c.deactivateDialog.body(m.display_name)}</p>
+      <p>{t.body(m.display_name)}</p>
+      <Field label={settingsCopy.confirm.reason} multiline autoFocus maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
     </Dialog>
   );
 }

@@ -85,7 +85,7 @@ export function fakeSettings(over: Partial<SettingsApi> = {}): SettingsApi {
   const no = async (): Promise<never> => {
     throw new Error("fakeSettings: not stubbed");
   };
-  return { config: no, setConfig: no, pauses: async () => [], addPause: no, removePause: no, staff: no, setRole: no, deactivate: no, invite: no, ...over };
+  return { config: no, setConfig: no, pauses: async () => [], addPause: no, removePause: no, staff: no, setRole: no, deactivate: no, reactivate: no, invite: no, ...over };
 }
 
 export function renderAt(
