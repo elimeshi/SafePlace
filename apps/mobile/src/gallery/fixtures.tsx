@@ -1,7 +1,8 @@
-import type { ComponentType, ReactNode } from "react";
+import { Children, Fragment, type ComponentType, type ReactNode } from "react";
 import { Text, View, type ViewProps } from "react-native";
 import Svg, { Circle, Path, Rect } from "react-native-svg";
 import {
+  POST_SEPARATOR,
   PostCard,
   type PostCardData,
   SpaceCard,
@@ -118,8 +119,18 @@ export function ScrollArea({ children, white = false }: { children: ReactNode; w
 }
 
 /** Lab `.feed`. */
-export function FeedColumn({ children, paddingTop = 4 }: { children: ReactNode; paddingTop?: number }) {
-  return <View style={{ flexDirection: "column", gap: 14, paddingTop, paddingHorizontal: 14, paddingBottom: 18 }}>{children}</View>;
+/** Lab `.pf-flat .feed` (full-width posts, Q6/Q10): no gutters, white, an 8px ground strip between posts. */
+export function FeedColumn({ children, paddingTop = 0 }: { children: ReactNode; paddingTop?: number }) {
+  return (
+    <View style={{ paddingTop, backgroundColor: theme.colors.surface }}>
+      {Children.toArray(children).map((child, i) => (
+        <Fragment key={i}>
+          {i > 0 ? <View style={{ height: POST_SEPARATOR, backgroundColor: theme.colors.background }} /> : null}
+          {child}
+        </Fragment>
+      ))}
+    </View>
+  );
 }
 
 export const GROUP = {

@@ -139,7 +139,8 @@ export function resolveButtonStyle({
     },
     label: {
       color: v.text,
-      fontFamily: theme.fontFamily.semibold,
+      // The onboarding CTA is Rubik 600 in the locked design (design-lab .cta = --font-display; reference defaults.png).
+      fontFamily: size === "onboarding" ? theme.fontFamily.displaySemibold : theme.fontFamily.semibold,
       fontSize: s.fontSize,
       letterSpacing: theme.tracking.label,
     },

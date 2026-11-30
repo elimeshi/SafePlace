@@ -78,7 +78,8 @@ export function resolveTypedFieldStyle(active: boolean): { field: TextStyle; pla
       height: 54,
       marginTop: 4,
       marginHorizontal: 20,
-      marginBottom: 14,
+      // Lab 14px collapses with the button's 4px top margin in CSS; RN adds margins, so 14 - 4.
+      marginBottom: 10,
       borderRadius: 14,
       borderWidth: 1.5,
       borderColor: active ? theme.colors.primary : theme.colors.border,

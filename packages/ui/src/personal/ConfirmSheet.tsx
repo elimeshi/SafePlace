@@ -60,8 +60,9 @@ export function ConfirmSheet({ title, steps, icon, change, body, children, actio
           ))}
         </View>
       ) : null}
+      {/* With no step dots above, the lab icon's 4px top margin collapses into the grab's 10px (CSS); RN adds them. */}
       {icon && tone ? (
-        <View style={[s.icon, { backgroundColor: tone.background }]}>
+        <View style={[s.icon, !steps && { marginTop: 0 }, { backgroundColor: tone.background }]}>
           <Icon name={icon.name} size={24} color={tone.color} />
         </View>
       ) : null}
