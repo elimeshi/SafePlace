@@ -88,10 +88,38 @@ to `src/review-media.ts`, and every other request to the drain.
 
 `pnpm dev` above only drains once. It does not serve the proxy.
 
+## Staff invites (Phase 8b)
+
+`POST /staff/invite` (`src/staff-invite.ts`) is the console's "invite staff"
+button (plan §4.2). Body: `{email, role, display_name}`, with the caller's
+access token as `Authorization: Bearer <jwt>`.
+
+- The caller must be an active `senior_admin` at `aal2`: the handler runs
+  `console.me()` with the caller's JWT. Anyone else gets 401/403 before the body
+  is read, so nothing reveals whether an email has an account.
+- With the service role it creates or reuses the auth user
+  (`app_metadata.staff = true`) and writes the member through
+  `moderation.staff_invite_member`, which re-checks the inviter, records
+  `invited_by` and audits the invite.
+- The response is `{status, role, link?}`: `invite` (a one-time link),
+  `recovery` (onboarding was never finished: a new set-password link), or
+  `active` / `inactive` (no link). No email is sent. Responses are `no-store`.
+- SQL (`moderation.staff_invite_member`) decides the link from the auth state
+  and audits its kind (`invite`, `recovery` or `none`). An existing senior
+  admin is never re-linked: `409 senior_account` (the bootstrap script is the
+  only way to re-link one).
+- `409 not_eligible`: the email belongs to an app account. Any other failure is
+  a bare 500 with nothing from the error in it.
+- Links land on `${REVIEW_CONSOLE_ORIGIN}/login/set-password`; add it to the
+  Auth redirect allow-list. CORS is granted to that origin only; unset, the
+  route answers 503.
+
+The logic is shared with the `bootstrap-staff` script (`issueStaffLink`).
+
 ## Scripts (service role)
 
 ```bash
-# The first staff account (or any staff account until the 8b invite handler):
+# The first staff account (later ones come from the console's invite, POST /staff/invite):
 # creates or reuses the auth user and prints a one-time invite link
 SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... \
   pnpm --filter @safeplace/moderation-pipeline bootstrap-staff <email> <reviewer|admin|senior_admin> [display name]

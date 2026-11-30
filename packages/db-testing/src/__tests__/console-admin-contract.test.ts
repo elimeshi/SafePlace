@@ -24,6 +24,14 @@ import {
   type UserHit,
   type UserPage,
 } from "@safeplace/moderation-console/src/api/admin";
+import {
+  SettingsError,
+  supabaseSettingsApi,
+  type ConfigSnapshot,
+  type SettingsErrorCode,
+  type SlaPause,
+  type StaffMember,
+} from "@safeplace/moderation-console/src/api/settings";
 import { createTestDb, type TestDb } from "../harness";
 import { insertPublicPost, seedFixtures } from "../seed";
 import { STAFF, seedStaff } from "../staff-seed";
@@ -330,5 +338,52 @@ describe("admin error mapping (real SQL errors -> AdminErrorCode)", () => {
     const error: unknown = await call().then(() => null, (e: unknown) => e);
     expect(error).toBeInstanceOf(AdminError);
     expect((error as AdminError).code).toBe(code);
+  });
+});
+
+// 8b settings and staff (migration 20261201100200): the wrapper's RPC and
+// argument names, the shapes the screens read, and the codes they branch on.
+describe("settings and staff wrapper", () => {
+  const settings = (who: string) => supabaseSettingsApi(pgliteClient(db, who, {}), "https://pipeline.invalid");
+
+  it("reads and writes settings, pauses and staff with the shapes the screens read", async () => {
+    const snap: ConfigSnapshot = await settings(STAFF.admin).config();
+    expect(snap).toMatchObject({ can_edit: false, values: { batch_size: 20 } });
+    await settings(STAFF.senior).setConfig("batch_size", 25, "load");
+    expect((await settings(STAFF.senior).config()).changes.batch_size!.by_name).toBe("senior");
+
+    const start = new Date(Date.now() + 86_400_000).toISOString();
+    const end = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    await settings(STAFF.senior).addPause(start, end, "שבת", "calendar");
+    const pauses: SlaPause[] = await settings(STAFF.admin).pauses();
+    const pause = pauses.find((p) => p.label === "שבת")!;
+    expect(Object.keys(pause).sort()).toEqual(["ends_at", "id", "label", "starts_at"]);
+    await settings(STAFF.senior).removePause(pause.id, "wrong");
+
+    const team: StaffMember[] = await settings(STAFF.senior).staff();
+    expect(Object.keys(team[0]!).sort()).toEqual(
+      ["active", "created_at", "deactivated_at", "display_name", "email", "is_me", "last_sign_in_at", "mfa", "role", "user_id"]
+    );
+    await settings(STAFF.senior).setRole(STAFF.reviewer2, "admin", "promote");
+    await settings(STAFF.senior).setRole(STAFF.reviewer2, "reviewer", "undo");
+    await settings(STAFF.senior).deactivate(STAFF.reviewer2, "left");
+    await settings(STAFF.senior).reactivate(STAFF.reviewer2, "back");
+    expect((await settings(STAFF.admin).staff()).find((m) => m.user_id === STAFF.senior)!.email).toBe("senior@…");
+  });
+
+  it.each<[string, () => Promise<unknown>, SettingsErrorCode]>([
+    ["an admin editing a setting", () => settings(STAFF.admin).setConfig("batch_size", 30, "x"), "forbidden"],
+    ["the locked region blur", () => settings(STAFF.senior).setConfig("region_blur_enabled", true, "x"), "locked"],
+    ["a value out of range", () => settings(STAFF.senior).setConfig("batch_size", 999, "x"), "invalid"],
+    ["no reason", () => settings(STAFF.senior).setConfig("batch_size", 30, " "), "needs_reason"],
+    ["a reviewer listing staff", () => settings(STAFF.reviewer).staff(), "forbidden"],
+    ["reactivating an active member", () => settings(STAFF.senior).reactivate(STAFF.admin, "x"), "already_active"],
+    ["deactivating without a reason", () => settings(STAFF.senior).deactivate(STAFF.admin, " "), "needs_reason"],
+    ["demoting yourself", () => settings(STAFF.senior).setRole(STAFF.senior, "admin", "x"), "self"],
+    ["an unknown member", () => settings(STAFF.senior).deactivate(randomUUID(), "x"), "not_found"],
+  ])("%s -> %s", async (_, call, code) => {
+    const error: unknown = await call().then(() => null, (e: unknown) => e);
+    expect(error).toBeInstanceOf(SettingsError);
+    expect((error as SettingsError).code).toBe(code);
   });
 });

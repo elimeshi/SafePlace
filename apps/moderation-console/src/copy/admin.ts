@@ -5,6 +5,7 @@
  */
 import type { PenaltyType } from "@safeplace/visibility-policy";
 import type { AdminErrorCode, Audience, CaseKind, CaseLane, ReportOutcome, TargetKind } from "../api/admin";
+import type { SettingsErrorCode } from "../api/settings";
 
 const MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
 /** "השנייה", "הרביעית" are in the lab; the rest are not. */
@@ -435,6 +436,14 @@ export const adminCopy = {
       "audit.list": "צפייה ביומן",
       "penalty.appeal": "ערעור של משתמש",
       "settings.update": "שינוי הגדרה",
+      /** Not in the lab (8b settings and staff). */
+      "config.get": "צפייה בהגדרות",
+      "sla_pause.list": "צפייה בחלונות השהיה",
+      "staff.list": "צפייה באנשי הצוות",
+      "staff.invite": "הזמנת איש צוות",
+      "staff.role": "שינוי תפקיד",
+      "staff.deactivate": "השבתת איש צוות",
+      "staff.reactivate": "הפעלה מחדש של איש צוות",
     } as Record<string, string>,
     targets: {
       "case": "תיק",
@@ -443,6 +452,9 @@ export const adminCopy = {
       user: "משתמש",
       legal_hold: "עיכוב",
       moderation_action: "החלטה",
+      /** Not in the lab (8b). */
+      staff: "איש צוות",
+      sla_pause: "חלון השהיה",
     } as Record<string, string>,
     detail: {
       reveal: "חשיפה",
@@ -524,4 +536,161 @@ export const STATUS_STYLE = {
   none: { c: "#2F855A", bg: "#EAF5EF" },
   suspended: { c: "#B7791F", bg: "#FBF3E2", icon: "clock" },
   banned: { c: "#C53030", bg: "#FBEAEA", icon: "ban" },
+} as const;
+
+/**
+ * Settings and staff (8b): lab aSettings, aSettingConfirm, aStaff, aInvite.
+ * The lab draws only the classification tab and the invite result; the other
+ * tabs, the SLA pause list, the invite form and the role / deactivate dialogs
+ * are marked "Not in the lab".
+ */
+export const settingsCopy = {
+  title: "הגדרות",
+  seniorOnly: "עריכה למנהלים בכירים בלבד",
+  tabs: {
+    pipeline: "סיווג",
+    review: "בדיקה",
+    sla: "יעדי טיפול",
+    ladder: "סולם עבירות",
+    abuse: "דפוסים",
+    retention: "שמירת מידע",
+  },
+  band: {
+    label: "ספי ביטחון",
+    sub: "מתחת לסף התחתון: אישור אוטומטי. מעל העליון: סימון אוטומטי. ביניהם: בדיקה אנושית.",
+    approve: (v: string) => `אישור אוטומטי < ${v}`,
+    human: "בדיקה אנושית",
+    flag: (v: string) => `סימון אוטומטי ≥ ${v}`,
+  },
+  /** [label, sub]; the confirm dialog names a key by its label. */
+  keys: {
+    /** Not in the lab (the lab's confirm shows only high_min). */
+    low_max: ["סף אישור אוטומטי", ""],
+    high_min: ["סף סימון אוטומטי", ""],
+    model_id: ["מודל ראשי", "מסווג כל תמונה"],
+    escalation_model_id: ["מודל הסלמה", "לתשובות לא בטוחות לפני אדם"],
+    ai_answer_mode: ["תשובת ה-AI לסוקרים", "מה הסוקר רואה בזמן ההחלטה"],
+    batch_size: ["גודל אצווה", "משימות לכל הרצה של המסווג"],
+    // Not in the lab, from here on.
+    claim_minutes: ["זמן נעילת משימה", "דקות שמשימה נשארת אצל הסוקר שלקח אותה"],
+    case_lock_minutes: ["זמן נעילת תיק", "דקות שתיק נשאר אצל המנהל שלקח אותו"],
+    sla_urgent_minutes: ["דחוף", "דקות עבודה עד היעד"],
+    sla_images_minutes: ["תמונות", "דקות עבודה עד היעד"],
+    sla_standard_minutes: ["רגיל", "דקות עבודה עד היעד"],
+    sla_appeals_minutes: ["ערעורים", "דקות עבודה עד היעד"],
+    sla_at_risk_ratio: ["סף ״בסיכון״", "חלק מזמן היעד שאחריו פריט מסומן בסיכון"],
+    strike_days: ["תוקף נקודת עבירה", "ימים עד שנקודה פגה"],
+    ladder: ["סולם העונשים", "העונש לפי מספר הנקודות הפעילות"],
+    removed_media_hold_days: ["שמירת מדיה שהוסרה", "ימים עד מחיקה, כשאין עיכוב משפטי"],
+    audit_retention_days: ["שמירת יומן הפעולות", "ימים (ממתין לאישור משפטי)"],
+    price_per_1k: ["מחירון להערכת עלות", ""],
+    abuse_window_days: ["חלון הבדיקה", "ימים אחורה שבהם נספרים האותות"],
+    abuse_reports_filed_min: ["מינימום דיווחים", "דיווחים שמשתמש הגיש בחלון, לפני שנבדק אחוז הדחייה"],
+    abuse_dismissed_ratio_min: ["סף דיווחים שנדחו", "חלק מהדיווחים שנדחו שמעליו נפתח תיק דפוס"],
+    abuse_decided_min: ["מינימום דיווחים שהוכרעו", "דיווחים שכבר הוכרעו, לפני שאחוז הדחייה נחשב"],
+    abuse_message_requests_min: ["בקשות הודעה", "בקשות הודעה שנדחו בחלון. ריק = כבוי עד שההודעות יעלו"],
+  } as Record<string, readonly [string, string]>,
+  modes: { blind: "עיוור", blind_then_feedback: "עיוור + משוב", shown: "מוצג" },
+  /** Not in the lab. */
+  ladderStep: (n: number) => `נקודה ${n}`,
+  /** Not in the lab: an empty escalation model. */
+  off: "כבוי",
+  changed: (day: string, name: string) => `שונה ${day} ע״י ${name}`,
+  regionBlur: { title: "טשטוש אזורי · כבוי.", body: "ממתין להחלטת מוצר (שאלות פתוחות ב-backlog §K). אין מתג בקונסולה עד שתתקבל החלטה." },
+  /** "יש שינוי אחד שלא נשמר" is the lab's; the plural is not. */
+  pending: (n: number) => (n === 1 ? "יש שינוי אחד שלא נשמר" : `יש ${n} שינויים שלא נשמרו`),
+  cancel: "ביטול",
+  saveOpen: "שמירה…",
+  confirm: {
+    title: "שמירת שינוי",
+    reason: "נימוק (חובה)",
+    save: "שמירה",
+    note: {
+      pipeline: "השינוי חל על תמונות חדשות בלבד. תמונות שכבר סווגו לא ישתנו.",
+      /** Not in the lab. */
+      sla: "השינוי חל על פריטים חדשים בלבד. מועדי יעד שכבר נקבעו לא ישתנו.",
+    } as Record<string, string>,
+  },
+  /** Not in the lab: the cost estimate's price list (moderation_config.price_per_1k), per model id. */
+  prices: {
+    title: "מחירון להערכת עלות",
+    sub: "מחיר ל-1,000 לכל מודל, לחישוב הערכת העלות בלוח הבקרה. שדה ריק מסיר את המודל.",
+  },
+  /** Not in the lab: the abuse tab before any threshold exists. */
+  abuseEmpty: "אין עדיין הגדרות דפוסים.",
+  /** Not in the lab (plan §10 q7): the SLA pause calendar. */
+  pauses: {
+    title: "חלונות השהיה (שבת וחג)",
+    sub: "שעון היעד עוצר בחלונות האלה. חל על פריטים חדשים בלבד.",
+    columns: { starts: "התחלה", ends: "סיום", label: "תיאור" },
+    empty: "אין חלונות השהיה קרובים.",
+    add: "הוספת חלון",
+    remove: "הסרה",
+    label: "תיאור (לא חובה)",
+    addTitle: "הוספת חלון השהיה",
+    removeTitle: "הסרת חלון השהיה",
+  },
+  /** Not in the lab. */
+  errors: {
+    forbidden: "אין לך הרשאה לפעולה הזו.",
+    self: "אי אפשר לשנות את החשבון שלך.",
+    last_senior: "חייב להישאר לפחות מנהל בכיר פעיל אחד.",
+    deactivated: "החשבון כבר הושבת.",
+    already_active: "החשבון כבר פעיל.",
+    locked: "ההגדרה הזו נעולה.",
+    unchanged: "הערך לא השתנה.",
+    needs_reason: "צריך לכתוב נימוק.",
+    invalid: "השרת דחה את הערך. בדוק את הטווח ונסה שוב.",
+    not_found: "הפריט לא נמצא. הנתונים נטענו מחדש.",
+    not_eligible: "הכתובת הזו שייכת לחשבון של משתמש באפליקציה, ואי אפשר להפוך אותו לאיש צוות.",
+    senior_account: "זה חשבון של מנהל בכיר קיים. מהקונסולה אי אפשר להנפיק לו קישור.",
+    network: "הפעולה לא הצליחה. נסה שוב.",
+  } satisfies Record<SettingsErrorCode, string>,
+} as const;
+
+export const staffCopy = {
+  title: "אנשי צוות",
+  invite: "הזמנת איש צוות",
+  columns: { name: "שם", email: "אימייל", role: "תפקיד", mfa: "אימות דו-שלבי", lastSeen: "כניסה אחרונה", state: "מצב" },
+  mfaOn: "פעיל",
+  mfaOff: "טרם הוגדר",
+  state: { active: "פעיל", invited: "הוזמן", inactive: "הושבת" },
+  /** "הפעלה מחדש" is not in the lab. */
+  actions: { role: "תפקיד", deactivate: "השבתה", reactivate: "הפעלה מחדש" },
+  form: {
+    name: "שם לתצוגה",
+    role: "תפקיד",
+    email: "אימייל עבודה",
+    /** Not in the lab. */
+    submit: "יצירת קישור",
+  },
+  result: {
+    invite: "ההזמנה נוצרה. העבר את הקישור לאיש הצוות בערוץ מאובטח.",
+    /** Not in the lab. */
+    recovery: "איש הצוות לא השלים את ההרשמה. זה קישור חדש להגדרת סיסמה; העבר אותו בערוץ מאובטח.",
+    /** Not in the lab. */
+    active: "לחשבון הזה כבר יש סיסמה ואימות דו-שלבי. אין צורך בקישור.",
+    /** Not in the lab. */
+    inactive: "החשבון הזה הושבת. לא נוצר קישור.",
+  },
+  copy: "העתקה",
+  /** Not in the lab. */
+  copied: "הועתק",
+  /** Not in the lab as written: the lab says 24 hours; Supabase's invite link lasts 1 hour (Auth OTP expiry default). */
+  hint: "הקישור חד-פעמי ותקף שעה אחת. אנחנו לא שולחים מייל. בכניסה הראשונה איש הצוות יגדיר סיסמה ואימות דו-שלבי.",
+  done: "סיום",
+  /** Not in the lab. */
+  roleDialog: { title: "שינוי תפקיד", save: "שמירה" },
+  /** Not in the lab. */
+  deactivateDialog: {
+    title: "השבתת איש צוות",
+    body: (name: string) => `${name} יאבד את הגישה לקונסולה מיד. משימות ותיקים שבידיו יחזרו לתור.`,
+    confirm: "השבתה",
+  },
+  /** Not in the lab. */
+  reactivateDialog: {
+    title: "הפעלה מחדש של איש צוות",
+    body: (name: string) => `${name} יקבל שוב גישה לקונסולה, באותו תפקיד ועם אותו אימות דו-שלבי.`,
+    confirm: "הפעלה מחדש",
+  },
 } as const;

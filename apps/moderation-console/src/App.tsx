@@ -8,6 +8,8 @@ import { AuditPage } from "./pages/admin/AuditPage";
 import { CaseRoute } from "./pages/admin/CasePage";
 import { CasesPage } from "./pages/admin/CasesPage";
 import { UserRoute, UsersPage } from "./pages/admin/UserPage";
+import { SettingsPage } from "./pages/admin/SettingsPage";
+import { StaffPage } from "./pages/admin/StaffPage";
 import { EnterReview } from "./pages/review/EnterReview";
 import { HistoryPage } from "./pages/review/HistoryPage";
 import { QueuePage } from "./pages/review/QueuePage";
@@ -61,6 +63,8 @@ export function AppRoutes() {
           <Route path="users" element={<UsersPage />} />
           <Route path="users/:id" element={<UserRoute />} />
           <Route path="audit" element={<AuditPage />} />
+          <Route path="settings" element={<SettingsPage />} />
+          <Route path="staff" element={<StaffPage />} />
         </Route>
         <Route path="*" element={<Home />} />
       </Route>

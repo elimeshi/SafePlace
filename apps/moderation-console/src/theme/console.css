@@ -332,3 +332,12 @@ input.c-chip{font-size:13.5px}
 .c-table tbody tr[tabindex]{cursor:pointer}
 .c-btn.ghost.sm{text-decoration:none}
 .c-colside .c-muted a{color:var(--c-primary);font-weight:700;text-decoration:none}
+/* 8b settings: the two-thumb band (native ranges over the lab's .c-slider; thumbs as its <i>), selects and read-only inputs. */
+.c-slider.band input{position:absolute;inset-inline:-9px;width:calc(100% + 18px);top:-6px;height:18px;margin:0;background:none;-webkit-appearance:none;appearance:none;pointer-events:none}
+.c-slider.band input::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:18px;height:18px;border-radius:50%;background:#fff;border:2px solid var(--c-primary);box-shadow:var(--shadow-soft);pointer-events:auto;cursor:pointer}
+.c-slider.band input::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:#fff;border:2px solid var(--c-primary);box-shadow:var(--shadow-soft);pointer-events:auto;cursor:pointer}
+.c-slider.band input::-moz-range-track{background:none}
+.c-slider.band input:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px rgba(46,58,140,.25)}
+.c-slider.band input:disabled::-webkit-slider-thumb{cursor:default}
+select.c-input{width:auto;outline:none;font-family:inherit}
+.c-input:disabled{background:var(--c-bg);color:var(--c-ink-soft)}

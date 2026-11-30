@@ -25,6 +25,8 @@ const FIXTURES: Record<string, { session: boolean; me?: ConsoleMe; totp?: boolea
   aEnterReview: { session: true, me: senior },
   // Lab aCaseAppeal "permanent ban" kind: a plain admin meets the senior-only lock.
   aCaseAppealBan: { session: true, me: { ...senior, role: "admin", display_name: "שמואל טל" } },
+  // Not a lab screen: the settings as a plain admin sees them (read-only).
+  aSettingsRead: { session: true, me: { ...senior, role: "admin", display_name: "שמואל טל" } },
 };
 
 export function fixtureApi(name: string): ConsoleSessionApi {
