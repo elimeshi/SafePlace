@@ -24,10 +24,12 @@ screen to build, per `docs/decisions/0003-first-push-scope.md`.
 2. **Step 2 — Account details + gender selection** (§6.2.2): name,
    email/phone, password, gender (neutral presentation, no loaded
    explanation at this step), terms-of-service checkbox.
-3. **Step 3 — Your defaults** (§6.2.3): a **read-only** display of the
-   filter defaults assigned based on the chosen gender. Not editable here
-   by design — see `docs/architecture/visibility-model.md` §5 for why this
-   is intentional simplicity, not a gap to fill in.
+3. **Step 3 — Your defaults** (§6.2.3, simplified by ADR 0028): a clean
+   message that recommended filter defaults were saved, with a quiet
+   "what was set?" link to a **read-only** sheet of the four groups and their
+   levels for the chosen gender. Not editable here by design — see
+   `docs/architecture/visibility-model.md` §5; editing lives in Settings →
+   Content filter.
 
 Step 3 is the first point where this screen should call
 `resolveDefaultFilterSettings` from `@safeplace/visibility-policy` — don't

@@ -19,10 +19,16 @@ export function assistant(size: number, weight: keyof typeof ASSISTANT = 400, ex
   return { fontFamily: ASSISTANT[weight], fontSize: size, ...extra };
 }
 
-/** Rubik (display) text, weight 600 (default) or 700. */
-export function rubik(size: number, weight: 600 | 700 = 600, extra: TextStyle = {}): TextStyle {
+const RUBIK = {
+  500: theme.fontFamily.displayMedium,
+  600: theme.fontFamily.displaySemibold,
+  700: theme.fontFamily.display,
+} as const;
+
+/** Rubik (display) text, weight 600 (default), 500 or 700. */
+export function rubik(size: number, weight: keyof typeof RUBIK = 600, extra: TextStyle = {}): TextStyle {
   return {
-    fontFamily: weight === 700 ? theme.fontFamily.display : theme.fontFamily.displaySemibold,
+    fontFamily: RUBIK[weight],
     fontSize: size,
     ...extra,
   };

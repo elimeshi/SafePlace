@@ -2,7 +2,7 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useFonts } from "expo-font";
-import { Rubik_600SemiBold, Rubik_700Bold } from "@expo-google-fonts/rubik";
+import { Rubik_500Medium, Rubik_600SemiBold, Rubik_700Bold } from "@expo-google-fonts/rubik";
 import {
   Assistant_400Regular,
   Assistant_500Medium,
@@ -20,6 +20,7 @@ export default function RootLayout() {
   // "Indigo Nights" type: Rubik (display) + Assistant (body). Family names here
   // must match the identifiers used in @safeplace/design-tokens typeRole.
   const [fontsLoaded] = useFonts({
+    Rubik_500Medium,
     Rubik_600SemiBold,
     Rubik_700Bold,
     Assistant_400Regular,

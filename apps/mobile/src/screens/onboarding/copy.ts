@@ -44,23 +44,18 @@ export const onboardingCopy = {
   },
 
   defaults: {
+    // Step 3 (ADR 0028, phase-5a decision 16): a message plus a quiet link to
+    // a read-only sheet of the levels, instead of the toggle list. The same
+    // screen, rows and wording for both genders; only the women level differs
+    // (invariants #3, #4). "hideWomenAccounts" is withdrawn (decision 6).
     title: "ברירות המחדל שלך",
-    intro: "הגדרנו עבורך את ההעדפות הבאות. תוכל/י לשנותן בכל עת באזור האישי.",
-    // Labels match the master spec §6.2.3 example. Phrased as the setting's
-    // "on" meaning; the read-only toggle beside each shows its actual state
-    // (on for the male defaults, off for the female defaults) — same labels,
-    // same mechanism, symmetric for both (invariant #4).
-    hideContentWithWomen: "אינך רואה תוכן הכולל נשים",
-    // Accepted by Eli 2026-11-01 (open-questions-backlog.md §K). Same label for
-    // both genders, and the default value is the same for both too.
-    hideViolence: "אינך רואה תוכן אלים",
-    hideReligion: "אינך רואה סמלים דתיים זרים",
-    hideAddictions: "אינך רואה תוכן של התמכרויות",
-    hideWomenAccounts: "אינך רואה חשבונות שהוגדרו כנשיים",
-    // Small flag beside each toggle — this preview only shows the defaults, it
-    // doesn't ask (spec §6.2.3); editing lives in the personal area.
-    readonly: "תצוגה בלבד",
+    body: "שמרנו עבורך הגדרות סינון תוכן מומלצות. תוכל/י לראות ולשנות אותן בכל עת בהגדרות › סינון תוכן.",
+    whatWasSet: "מה הוגדר?",
     continue: "הבנתי, המשך",
+    sheetTitle: "הגדרות הסינון שלך",
+    // Follows the women level's description line in the sheet footer (lab onbDefaultsSheet).
+    sheetFooter: "אפשר לשנות בכל עת בהגדרות.",
+    close: "סגירה",
   },
 
   verify: {

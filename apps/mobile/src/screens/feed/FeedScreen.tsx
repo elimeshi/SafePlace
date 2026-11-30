@@ -38,6 +38,7 @@ import { useFeed } from "./useFeed";
 import { useRestriction } from "@/screens/restriction/context";
 import { SuspensionBanner } from "@/screens/restriction/SuspensionBanner";
 import { toSpaceProps } from "./viewModel";
+import { useDangerousChange } from "@/screens/settings/useDangerousChange";
 
 type Sheet =
   | { type: "plus" }
@@ -105,6 +106,18 @@ export function FeedScreen() {
   const [reportDetails, setReportDetails] = useState("");
   const [followedOnly, setFollowedOnly] = useState(false);
   const [shareTarget, setShareTarget] = useState<{ groupId: string; name: string } | null>(null);
+
+  // "Show only content from people and groups I follow" is the suggested-posts setting: same double confirm as Settings (decision 4).
+  const filterFlow = useDangerousChange({
+    write: (change) =>
+      api && change.kind === "suggested" ? api.setFollowedOnly(!change.to) : Promise.reject(new Error("feed: unexpected filter change")),
+    onWritten: (change) => {
+      if (change.kind !== "suggested") return;
+      setFollowedOnly(!change.to);
+      if (!change.to) dispatch({ type: "dropSuggested" });
+    },
+    toastBottom: Math.max(0, REPORT_TOAST_BOTTOM - tabBarHeight),
+  });
 
   const entryOf = (id: string): FeedEntry | undefined => entries.find((e) => e.item.id === id);
   const sheetEntry = sheet && sheet.type !== "plus" ? entryOf(sheet.id) : undefined;
@@ -316,11 +329,13 @@ export function FeedScreen() {
         </ExpandedPanel>
       ) : null}
       {toast ? <Toast message={feedbackCopy.reportSent} bottom={Math.max(0, REPORT_TOAST_BOTTOM - tabBarHeight)} durationMs={TOAST_MS} onHide={() => setToast(false)} /> : null}
+      {filterFlow.toast}
       {sheet ? (
         <SheetHost onDismiss={closeSheet}>
           {renderSheet()}
         </SheetHost>
       ) : null}
+      {filterFlow.sheet ? <SheetHost onDismiss={filterFlow.cancel}>{filterFlow.sheet}</SheetHost> : null}
     </View>
   );
 
@@ -397,11 +412,9 @@ export function FeedScreen() {
             followedOnly={followedOnly}
             onDismiss={closeSheet}
             onFollowedOnlyChange={(v) => {
-              setFollowedOnly(v);
-              api.setFollowedOnly(v).then(
-                () => v && dispatch({ type: "dropSuggested" }),
-                () => setFollowedOnly(!v)
-              );
+              // Nothing is written here: the warning replaces this sheet, and only a typed confirm writes.
+              closeSheet();
+              filterFlow.request({ kind: "suggested", to: !v });
             }}
           />
         );

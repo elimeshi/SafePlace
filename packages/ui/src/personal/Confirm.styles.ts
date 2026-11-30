@@ -68,14 +68,11 @@ export function resolveConfirmIconTone(tone: ConfirmIconTone): { background: str
     : { background: theme.colors.warningSoft, color: feedColors.reviewFg };
 }
 
-/**
- * `.tfield` / `.tfield.on`. The lab draws the word in Rubik 500, which the app
- * does not load; Rubik 600 is the nearest loaded face.
- */
+/** `.tfield` / `.tfield.on`: the word in Rubik 500. */
 export function resolveTypedFieldStyle(active: boolean): { field: TextStyle; placeholderColor: string } {
   return {
     field: {
-      ...rubik(18),
+      ...rubik(18, 500),
       letterSpacing: 0.36,
       textAlign: "center",
       height: 54,

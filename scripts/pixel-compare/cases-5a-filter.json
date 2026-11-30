@@ -1,0 +1,11 @@
+[
+  { "name": "filter", "lab": { "screen": "filter", "selector": ".screen" }, "app": { "url": "/gallery?screen=filter", "selector": "[data-testid=lab-filter]" } },
+  { "name": "filterWarn", "lab": { "screen": "filterWarn", "selector": ".screen" }, "app": { "url": "/gallery?screen=filterWarn", "selector": "[data-testid=lab-filterWarn]" } },
+  { "name": "filterType", "lab": { "screen": "filterType", "selector": ".screen" }, "app": { "url": "/gallery?screen=filterType", "selector": "[data-testid=lab-filterType]" } },
+  { "name": "filterTypeReady", "lab": { "screen": "filterTypeReady", "selector": ".screen" }, "app": { "url": "/gallery?screen=filterTypeReady", "selector": "[data-testid=lab-filterTypeReady]" } },
+  { "name": "filterDone", "lab": { "screen": "filterDone", "selector": ".screen" }, "app": { "url": "/gallery?screen=filterDone", "selector": "[data-testid=lab-filterDone]" } },
+  { "name": "whyConfirm", "lab": { "screen": "whyConfirm", "selector": ".screen" }, "app": { "url": "/gallery?screen=whyConfirm", "selector": "[data-testid=lab-whyConfirm]" } },
+  { "name": "feedPrefs", "lab": { "screen": "feedPrefs", "selector": ".screen" }, "app": { "url": "/gallery?screen=feedPrefs", "selector": "[data-testid=lab-feedPrefs]" } },
+  { "name": "onbDefaults", "lab": { "screen": "onbDefaults", "selector": ".screen" }, "app": { "url": "/gallery?screen=onbDefaults", "selector": "[data-testid=lab-onbDefaults]" } },
+  { "name": "onbDefaultsSheet", "lab": { "screen": "onbDefaultsSheet", "selector": ".screen" }, "app": { "url": "/gallery?screen=onbDefaultsSheet", "selector": "[data-testid=lab-onbDefaultsSheet]" } }
+]

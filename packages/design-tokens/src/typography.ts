@@ -16,6 +16,7 @@ export const fontFamily = {
   bold: "Assistant_700Bold",
   display: "Rubik_700Bold",
   displaySemibold: "Rubik_600SemiBold",
+  displayMedium: "Rubik_500Medium",
   numeric: "Assistant_400Regular",
 } as const;
 
