@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Image, Text, View } from "react-native";
 import { theme } from "../theme";
 import { avatarFallbackInitial, resolveAvatarStyle } from "./Avatar.styles";
@@ -9,6 +10,8 @@ export interface AvatarProps {
   src?: string;
   /** Code-drawn preset 0–11 (phase-5a decision 9); used when there is no `src`. Invalid ids fall back to the initial. */
   preset?: number | null;
+  /** Stand-in drawn inside the disc instead of a photo (dev fixtures: the labs' abstract scenes, never a person). */
+  slot?: ReactNode;
   name?: string;
   size?: number;
   /** Accent ring = unseen status in the stories rail (feed-spec §2.1.2). */
@@ -25,6 +28,7 @@ export interface AvatarProps {
 export function Avatar({
   src,
   preset,
+  slot,
   name = "",
   size = 44,
   ring = false,
@@ -34,7 +38,9 @@ export function Avatar({
   const { outer, image, initial } = resolveAvatarStyle({ size, ring, ringColor });
   return (
     <View style={outer} testID={testID}>
-      {src ? (
+      {slot != null ? (
+        <View style={[image, { overflow: "hidden" }]}>{slot}</View>
+      ) : src ? (
         <Image
           accessibilityLabel={name || undefined}
           resizeMode="cover"

@@ -21,6 +21,8 @@ export interface PostCardAuthor {
   avatar?: string;
   /** Code-drawn avatar preset (see Avatar). */
   avatarPreset?: number | null;
+  /** Dev-fixture stand-in for the photo (see Avatar `slot`). */
+  avatarSlot?: ReactNode;
 }
 
 export interface PostCardSource {
@@ -123,7 +125,7 @@ export function PostCard({
       <Pressable onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? "button" : undefined}>
         <View style={p.header}>
           <Pressable onPress={onPressAuthor} disabled={!onPressAuthor}>
-            <Avatar src={post.author.avatar} preset={post.author.avatarPreset} name={post.author.name} size={variant === "detail" ? POST_DETAIL_AVATAR_SIZE : POST_AVATAR_SIZE} />
+            <Avatar src={post.author.avatar} preset={post.author.avatarPreset} slot={post.author.avatarSlot} name={post.author.name} size={variant === "detail" ? POST_DETAIL_AVATAR_SIZE : POST_AVATAR_SIZE} />
           </Pressable>
           <View style={p.who}>
             <View style={p.nameRow}>
