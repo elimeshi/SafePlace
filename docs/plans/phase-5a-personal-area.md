@@ -650,3 +650,21 @@ profile; toasts for a failed privacy write, unblock and sign-out; the screen-rea
 - No device run and no live-backend run (PostgREST, real Storage, image picker).
 - This branch contains `phase-8-admin` (merged 2026-11-30); merge `main` again once 8a
   lands there.
+
+### 2026-11-30 — hosted migrations applied (Eli approved)
+
+- Hosted Supabase went from 21 to **37** migrations: Phase 8a's twelve
+  (`20261122100000` … `20261122100600`, listed as step 1 of 8a's "Hosted steps for Eli")
+  followed by Phase 5a's four (`20261130100000` … `20261130100300`). Applied over the
+  transaction pooler, each file in its own transaction, recorded in
+  `supabase_migrations.schema_migrations` (the Phase 4 method). None had changed since
+  8a's last merge.
+- Pre-flight: 2 profiles (names and bios inside the new checks), 1 post, 1 media item,
+  Postgres 17.6, `pg_cron` present; no statement that cannot run in a transaction.
+- Smoke test on hosted as a real `authenticated` user (rolled back): another user's
+  gender → permission denied; public columns readable; `my_profile`, `profile_card`,
+  `profiles_visible` (gender NULL for others), `my_saved_count` work; anon cannot call
+  `profile_card`. PostgREST schema reload sent.
+- **8a's remaining hosted steps are NOT done** (dashboard / console work, 8a's progress
+  log steps 2–6): exposed `console` schema, auth redirect URL, worker and console env,
+  `bootstrap-staff`, `seed-sla-pauses`. They don't block the phone app.
