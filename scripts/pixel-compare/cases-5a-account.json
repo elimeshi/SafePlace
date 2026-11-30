@@ -1,0 +1,167 @@
+[
+  {
+    "name": "editProfile",
+    "lab": {
+      "screen": "editProfile",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=editProfile",
+      "selector": "[data-testid=lab-editProfile]"
+    }
+  },
+  {
+    "name": "avatarSheet",
+    "lab": {
+      "screen": "avatarSheet",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=avatarSheet",
+      "selector": "[data-testid=lab-avatarSheet]"
+    }
+  },
+  {
+    "name": "avatarGallery",
+    "lab": {
+      "screen": "avatarGallery",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=avatarGallery",
+      "selector": "[data-testid=lab-avatarGallery]"
+    }
+  },
+  {
+    "name": "avatarProcessing",
+    "lab": {
+      "screen": "avatarProcessing",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=avatarProcessing",
+      "selector": "[data-testid=lab-avatarProcessing]"
+    }
+  },
+  {
+    "name": "avatarReview",
+    "lab": {
+      "screen": "avatarReview",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=avatarReview",
+      "selector": "[data-testid=lab-avatarReview]"
+    }
+  },
+  {
+    "name": "avatarNotice",
+    "lab": {
+      "screen": "avatarNotice",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=avatarNotice",
+      "selector": "[data-testid=lab-avatarNotice]"
+    }
+  },
+  {
+    "name": "editSuspended",
+    "lab": {
+      "screen": "editSuspended",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=editSuspended",
+      "selector": "[data-testid=lab-editSuspended]"
+    }
+  },
+  {
+    "name": "editError",
+    "lab": {
+      "screen": "editError",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=editError",
+      "selector": "[data-testid=lab-editError]"
+    }
+  },
+  {
+    "name": "settings",
+    "lab": {
+      "screen": "settings",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=settings",
+      "selector": "[data-testid=lab-settings]"
+    }
+  },
+  {
+    "name": "settingsAccount",
+    "lab": {
+      "screen": "settingsAccount",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=settingsAccount",
+      "selector": "[data-testid=lab-settingsAccount]"
+    }
+  },
+  {
+    "name": "settingsPrivacy",
+    "lab": {
+      "screen": "settingsPrivacy",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=settingsPrivacy",
+      "selector": "[data-testid=lab-settingsPrivacy]"
+    }
+  },
+  {
+    "name": "blockedList",
+    "lab": {
+      "screen": "blockedList",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=blockedList",
+      "selector": "[data-testid=lab-blockedList]"
+    }
+  },
+  {
+    "name": "blockedEmpty",
+    "lab": {
+      "screen": "blockedEmpty",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=blockedEmpty",
+      "selector": "[data-testid=lab-blockedEmpty]"
+    }
+  },
+  {
+    "name": "unblockConfirm",
+    "lab": {
+      "screen": "unblockConfirm",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=unblockConfirm",
+      "selector": "[data-testid=lab-unblockConfirm]"
+    }
+  },
+  {
+    "name": "signOut",
+    "lab": {
+      "screen": "signOut",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=signOut",
+      "selector": "[data-testid=lab-signOut]"
+    }
+  }
+]

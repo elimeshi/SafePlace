@@ -49,6 +49,7 @@ import {
   TopZones,
 } from "./fixtures";
 import { contentNoticeProps } from "@/lib/contentNotice";
+import { ACCOUNT_SCENES } from "./scenes-5a-account";
 
 /**
  * The 24 lab screens (docs/design/phase-4-feed/feed-lab.html, `?screen=<name>`)
@@ -118,6 +119,7 @@ const MOSHE = { name: "משה רוזנברג" };
 const YOSSI = { name: "יוסי ברק" };
 
 export const SCENES: Record<string, () => ReactElement> = {
+  ...ACCOUNT_SCENES,
   feed: () => (
     <FeedShell name="feed">
       <TopZones />
