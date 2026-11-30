@@ -45,6 +45,18 @@ describe("validateSignup", () => {
     );
   });
 
+  // The DB rejects names outside 2–30 (profiles CHECK); signup must catch them first.
+  it.each([
+    ["א", true],
+    [" אב ", false],
+    ["א".repeat(30), false],
+    ["א".repeat(31), true],
+  ])("name %j flags the length error: %s", (name, flagged) => {
+    expect(validateSignup({ ...validSignup, name }).name).toBe(
+      flagged ? onboardingCopy.signup.errors.nameLength : undefined
+    );
+  });
+
   it("distinguishes missing vs malformed email", () => {
     expect(validateSignup({ ...validSignup, email: "" }).email).toBe(
       onboardingCopy.signup.errors.emailRequired

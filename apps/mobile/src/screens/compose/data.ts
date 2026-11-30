@@ -4,6 +4,7 @@ import {
   fetchGroupSummaries,
   getFamilySpaceMemberCount,
   getGroupMemberCount,
+  getMyProfile,
   type DraftSource,
 } from "@safeplace/api-client";
 import type { ContentAudience, Gender } from "@safeplace/visibility-policy";
@@ -54,12 +55,11 @@ export async function loadComposeContext(
 ): Promise<ComposeContext> {
   const [viewer, profileRes] = await Promise.all([
     buildViewerContext(supabase, userId),
-    supabase.from("profiles").select("display_name, default_post_exposure").eq("id", userId).single(),
+    // Privacy columns are owner-only (ADR 0026): read through my_profile(), not the table.
+    getMyProfile(supabase),
   ]);
-  if (profileRes.error || !profileRes.data) {
-    throw new Error(`loadComposeContext: ${profileRes.error?.message ?? "no profile"}`);
-  }
-  const profile = profileRes.data as { display_name: string; default_post_exposure: string };
+  if (!profileRes) throw new Error("loadComposeContext: no profile");
+  const profile = { display_name: profileRes.displayName, default_post_exposure: profileRes.defaultPostExposure };
 
   const groupIds = [...viewer.groupMemberships];
   const spaceIds = [...viewer.familySpaceMemberships];

@@ -10,6 +10,8 @@ import { onboardingCopy } from "./copy";
 
 /** Supabase's default minimum; keep in sync with the project's auth settings. */
 export const MIN_PASSWORD_LENGTH = 6;
+export const NAME_MIN = 2;
+export const NAME_MAX = 30;
 
 // Deliberately permissive: catches obvious typos (missing @, spaces, no dot in
 // domain) without trying to fully parse RFC 5322. Real deliverability is
@@ -40,7 +42,10 @@ export function validateSignup(values: SignupValues): SignupErrors {
   const errors: SignupErrors = {};
   const c = onboardingCopy.signup.errors;
 
-  if (values.name.trim().length === 0) errors.name = c.name;
+  const nameLength = values.name.trim().length;
+  if (nameLength === 0) errors.name = c.name;
+  // Matches the profiles CHECK (2–30, ADR 0026); signup sends the trimmed name.
+  else if (nameLength < NAME_MIN || nameLength > NAME_MAX) errors.name = c.nameLength;
 
   if (values.email.trim().length === 0) errors.email = c.emailRequired;
   else if (!isValidEmail(values.email)) errors.email = c.emailInvalid;

@@ -33,6 +33,8 @@ export const onboardingCopy = {
     goToSignIn: "כניסה",
     errors: {
       name: "יש להזין שם",
+      // Phase 5a: same 2–30 rule as the edit-profile hint (plan §9).
+      nameLength: "השם צריך להכיל 2–30 תווים",
       emailRequired: "יש להזין כתובת אימייל",
       emailInvalid: "כתובת אימייל לא תקינה",
       passwordShort: "הסיסמה חייבת לכלול לפחות 6 תווים",
