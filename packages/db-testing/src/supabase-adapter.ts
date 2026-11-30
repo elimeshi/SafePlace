@@ -9,7 +9,7 @@ type Op = "select" | "insert" | "update" | "delete";
  * use (from/select/insert/update/delete/eq/in/is/order/limit/single/maybeSingle
  * and rpc), executed as a signed-in user against PGlite — so the wrappers'
  * real calls hit the real migrations and RLS. Not a general PostgREST clone:
- * `.or()` and `storage` are deliberately absent.
+ * `.or()` is deliberately absent; `storage` has upload only.
  */
 export function pgliteClient(db: TestDb, userId: string): SupabaseClient {
   const run = async (sql: string, params: unknown[]): Promise<Result> => {
@@ -125,5 +125,15 @@ export function pgliteClient(db: TestDb, userId: string): SupabaseClient {
     return { then: result.then.bind(result) };
   };
 
-  return { from, rpc } as unknown as SupabaseClient;
+  // storage.from(bucket).upload only: the object row as the user, under storage.objects RLS.
+  const storage = {
+    from: (bucket: string) => ({
+      upload: async (path: string) => {
+        const r = await run(`insert into storage.objects (bucket_id, name, owner) values ($1, $2, auth.uid())`, [bucket, path]);
+        return { data: r.error ? null : { path }, error: r.error };
+      },
+    }),
+  };
+
+  return { from, rpc, storage } as unknown as SupabaseClient;
 }

@@ -79,6 +79,21 @@ export type PostStatus = "draft" | "published";
 export type PostSourceKind = "profile" | "group" | "family_space";
 export type GroupVisibility = "public" | "private_visible" | "private_hidden";
 export type DiscoverableInSearch = "everyone" | "followers_only" | "nobody";
+/** Who may follow a profile. "approval_required" accounts are not followable until follow requests exist (Phase 7). */
+export type WhoCanFollow = "everyone" | "approval_required";
+
+/** The 12 code-drawn, non-figurative avatar presets (app assets, not user media: no pipeline). SQL: profiles_avatar_preset_check. */
+export const AVATAR_PRESETS = ["p01", "p02", "p03", "p04", "p05", "p06", "p07", "p08", "p09", "p10", "p11", "p12"] as const;
+export type AvatarPreset = (typeof AVATAR_PRESETS)[number];
+
+/** What a profile-level decision needs to know about its owner. */
+export interface ProfileTarget {
+  userId: string;
+  /** account_status = 'banned': hidden from everyone, the owner included. */
+  banned: boolean;
+  /** account_status = 'deleted': hidden from everyone but the owner. */
+  deleted: boolean;
+}
 export type FeedPlacement = "followed" | "suggested" | "none";
 
 /** What a visibility decision about a post needs to know. */

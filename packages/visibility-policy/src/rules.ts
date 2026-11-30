@@ -13,7 +13,10 @@ import type {
   MediaClassification,
   MediaItemContext,
   PostContext,
+  ProfileTarget,
+  AvatarPreset,
   Viewer,
+  WhoCanFollow,
   WriteAction,
 } from "./types";
 import { CONTENT_GROUPS, DEFAULT_FILTER_SETTINGS } from "./types";
@@ -401,13 +404,99 @@ export function canViewFamilySpaceMemberCount(viewer: Viewer, spaceId: string): 
  * profile is hidden from everyone, its owner included; a deleted one from
  * everyone but its owner; a block hides it both ways.
  */
-export function canViewProfile(
-  viewer: Viewer,
-  target: { userId: string; banned: boolean; deleted: boolean }
-): boolean {
+export function canViewProfile(viewer: Viewer, target: ProfileTarget): boolean {
   if (viewer.banned || target.banned) return false;
   if (viewer.userId === target.userId) return true;
   return !target.deleted && !viewer.blockedUsers.has(target.userId);
+}
+
+/**
+ * Whether a post belongs on its author's profile (05 §2.2, Phase 5a decision
+ * 14; SQL: visibility.is_profile_post). Posts written inside a group page, and
+ * anything addressed to a Family Space, never appear on a profile, not even
+ * to the author. Who may see it is canViewPost's question, not this one's.
+ */
+export function isProfilePost(post: PostContext): boolean {
+  return (
+    post.status === "published" &&
+    post.sourceKind === "profile" &&
+    !post.exposure.some((a) => a.kind === "family_space") &&
+    !post.removed &&
+    !post.deletedByOwner
+  );
+}
+
+/**
+ * The profile grid (05 §2.6.2; SQL: public.profile_grid): a profile post the
+ * viewer may see, with at least one media item the viewer may see. Its tile is
+ * the first such item.
+ */
+export function canAppearInProfileGrid(
+  viewer: Viewer,
+  post: PostContext,
+  media: readonly MediaItemContext[]
+): boolean {
+  return isProfilePost(post) && canViewPost(viewer, post) && media.some((m) => canViewMedia(viewer, m));
+}
+
+/**
+ * Follow (SQL: visibility.can_follow, behind the follows insert policy). An
+ * approval-only account is not followable until follow requests exist (Phase
+ * 7, plan decision 7).
+ */
+export function canFollow(viewer: Viewer, target: ProfileTarget & { whoCanFollow: WhoCanFollow }): boolean {
+  return (
+    target.userId !== viewer.userId &&
+    !viewer.following.has(target.userId) &&
+    canViewProfile(viewer, target) &&
+    target.whoCanFollow === "everyone"
+  );
+}
+
+/** Who follows whom is the owner's alone (invariant #5). SQL: my_follow_list takes no target. */
+export function canViewFollowList(viewer: Viewer, ownerId: string): boolean {
+  return !viewer.banned && viewer.userId === ownerId;
+}
+
+/**
+ * Whether a membership counts towards the groups number another viewer sees
+ * on a profile (plan decision 15; SQL: public.group_count). A hidden group
+ * never leaks, not even as a number; the owner counts all of theirs.
+ */
+export function countsGroupMembership(viewer: Viewer, ownerId: string, groupVisibility: GroupVisibility): boolean {
+  return viewer.userId === ownerId || groupVisibility === "public" || groupVisibility === "private_visible";
+}
+
+/** Declared gender is readable by its owner only (decision 12; SQL: profiles_visible, my_profile). */
+export function canViewProfileGender(viewer: Viewer, ownerId: string): boolean {
+  return !viewer.banned && viewer.userId === ownerId;
+}
+
+export type ProfileAvatar = "photo" | "preset" | "initial";
+
+/**
+ * Which avatar the viewer is shown (plan §3.2; SQL: profiles_visible +
+ * media_items_visible). A filtered photo falls back to the initial, which is
+ * indistinguishable from having no photo (05 §2.6.1, legal #17). A profile
+ * carries at most one of photo and preset (DB check).
+ */
+export function resolveProfileAvatar(
+  viewer: Viewer,
+  profile: {
+    ownerId: string;
+    ownerBanned: boolean;
+    photo: { classification: MediaClassification; levels: ContentLevels | null } | null;
+    preset: AvatarPreset | null;
+  }
+): ProfileAvatar {
+  if (viewer.banned || profile.ownerBanned) return "initial";
+  if (
+    profile.photo &&
+    canViewProfilePhoto(viewer, { ...profile.photo, ownerId: profile.ownerId, ownerBanned: profile.ownerBanned })
+  ) {
+    return "photo";
+  }
+  return profile.preset ? "preset" : "initial";
 }
 
 /** What a visibility decision about a direct message needs to know. */

@@ -17,7 +17,7 @@ export async function buildViewerContext(
   userId: string
 ): Promise<Viewer> {
   const [
-    { data: profile, error: profileError },
+    { data: profileRows, error: profileError },
     { data: settings, error: settingsError },
     groupMemberships,
     familySpaceMemberships,
@@ -26,7 +26,8 @@ export async function buildViewerContext(
     mutedUsers,
     suppressedSuggestions,
   ] = await Promise.all([
-    supabase.from("profiles").select("gender").eq("id", userId).single(),
+    // Gender is readable only through my_profile() (Phase 5a decision 12).
+    supabase.rpc("my_profile"),
     supabase
       .from("filter_settings")
       .select(
@@ -44,6 +45,7 @@ export async function buildViewerContext(
     fetchIdSet(supabase, "suggestion_feedback", "target_user_id", userId, "viewer_id"),
   ]);
 
+  const profile = ((profileRows ?? []) as Array<{ id: string; gender: Viewer["gender"] }>).find((p) => p.id === userId);
   if (profileError || !profile) {
     throw new Error(
       `buildViewerContext: could not load profile for user ${userId}: ${profileError?.message ?? "not found"}`
@@ -57,7 +59,7 @@ export async function buildViewerContext(
 
   return {
     userId,
-    gender: (profile as { gender: Viewer["gender"] }).gender,
+    gender: profile.gender,
     filterSettings: mapFilterSettings(settings as FilterSettingsRow),
     groupMemberships,
     familySpaceMemberships,

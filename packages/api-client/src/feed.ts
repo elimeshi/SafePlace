@@ -201,6 +201,13 @@ export interface FetchFeedPageParams {
   limit?: number;
 }
 
+/** Rows in the feed_page post shape (profile_posts, saved_posts) → PostItems with merged post_stats. */
+export async function toPostItems(supabase: SupabaseClient, data: unknown): Promise<PostItem[]> {
+  const rows = (data ?? []) as PostRow[];
+  const stats = await fetchPostStats(supabase, rows.map((r) => r.id));
+  return rows.map((r) => toPostItem(r, stats.get(r.id)));
+}
+
 async function toFeedItems(supabase: SupabaseClient, data: unknown): Promise<FeedItem[]> {
   const rows = (data ?? []) as Array<PostRow & { placement: string; sort_key: string }>;
   const stats = await fetchPostStats(supabase, rows.map((r) => r.id));

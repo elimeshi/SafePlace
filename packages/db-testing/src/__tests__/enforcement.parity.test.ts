@@ -177,13 +177,14 @@ const WRITES: Write[] = [
     params: (a) => [a.id, `${a.id}/new.jpg`],
   },
   { action: "profile_edit", label: "change bio", sql: `update public.profiles set bio = 'b' where id = $1`, params: (a) => [a.id] },
-  { action: "profile_edit", label: "change display name", sql: `update public.profiles set display_name = 'n' where id = $1`, params: (a) => [a.id] },
+  { action: "profile_edit", label: "change display name", sql: `update public.profiles set display_name = 'nn' where id = $1`, params: (a) => [a.id] },
   {
     action: "profile_edit",
     label: "change avatar",
     sql: `update public.profiles set avatar_media_id = $2 where id = $1`,
     params: (a) => [a.id, a.avatar],
   },
+  { action: "profile_edit", label: "choose an avatar preset", sql: `update public.profiles set avatar_preset = 'p01' where id = $1`, params: (a) => [a.id] },
   { action: "interaction", label: "like a post", sql: `insert into public.post_likes (user_id, post_id) values ($1, $2)`, params: (a) => [a.id, TARGET_POST] },
   { action: "interaction", label: "like a comment", sql: `insert into public.comment_likes (user_id, comment_id) values ($1, $2)`, params: (a) => [a.id, a.comment] },
   { action: "interaction", label: "save a post", sql: `insert into public.post_saves (user_id, post_id) values ($1, $2)`, params: (a) => [a.id, TARGET_POST] },
@@ -211,7 +212,7 @@ const WRITES: Write[] = [
   },
   { action: "post", label: "create a Family Space", sql: `insert into public.family_spaces (name, admin_user_id) values ('F', $1)`, params: (a) => [a.id] },
   { action: "interaction", label: "change a filter setting", sql: `update public.filter_settings set show_suggested_posts = false where user_id = $1`, params: (a) => [a.id] },
-  { action: "interaction", label: "change a privacy setting", sql: `update public.profiles set show_online_status = false where id = $1`, params: (a) => [a.id] },
+  { action: "interaction", label: "change a privacy setting", sql: `update public.profiles set discoverable_in_search = 'nobody' where id = $1`, params: (a) => [a.id] },
   { action: "interaction", label: "delete own post", sql: `delete from public.posts where id = $1`, params: (a) => [a.post] },
   {
     action: "report",
@@ -272,13 +273,15 @@ it("no client can lift its own suspension or ban", async () => {
   const a = ACTOR.suspended;
   await expect(
     db.asUser(a.id, (q) => q.query(`update public.profiles set suspended_until = null where id = $1`, [a.id]))
-  ).rejects.toThrow(/not client-writable/);
+  ).rejects.toThrow(/permission denied for table profiles/); // column grants (Phase 5a); the trigger stays behind them
   await expect(
     db.asUser(a.id, (q) => q.query(`update public.profiles set account_status = 'frozen' where id = $1`, [a.id]))
-  ).rejects.toThrow(/not client-writable/);
+  ).rejects.toThrow(/permission denied for table profiles/);
   // A banned user cannot update their profile at all.
   const b = ACTOR.banned;
-  expect(await attempt(b.id, `update public.profiles set account_status = 'active' where id = $1`, [b.id])).toBe(false);
+  await expect(attempt(b.id, `update public.profiles set account_status = 'active' where id = $1`, [b.id])).rejects.toThrow(
+    /permission denied for table profiles/
+  );
   const { rows } = await db.raw.query<{ s: string }>(`select account_status as s from public.profiles where id = $1`, [b.id]);
   expect(rows[0]!.s).toBe("banned");
 });
