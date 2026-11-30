@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  abuseSignalsCross,
   adminCaseView,
   canDecideAppeal,
   canDecideReviewTask,
@@ -238,5 +239,20 @@ describe("slaState", () => {
     // Risk at 45 working minutes: 10:10 + 30 pause + 35 = 11:15.
     expect(slaState(created, pausedDue, at("11:14"), pauses, 0.75)).toBe("ok");
     expect(slaState(created, pausedDue, at("11:15"), pauses, 0.75)).toBe("risk");
+  });
+});
+
+describe("abuseSignalsCross", () => {
+  const t = { reportsFiledMin: 10, dismissedRatioMin: 0.8, messageRequestsMin: null };
+  it.each([
+    ["lab sample: 23 filed, 91% dismissed", { reportsFiled: 23, dismissedRatio: 0.91, messageRequestsSent: 0 }, t, true],
+    ["both at the threshold", { reportsFiled: 10, dismissedRatio: 0.8, messageRequestsSent: 0 }, t, true],
+    ["one report short", { reportsFiled: 9, dismissedRatio: 1, messageRequestsSent: 0 }, t, false],
+    ["mostly upheld", { reportsFiled: 30, dismissedRatio: 0.79, messageRequestsSent: 0 }, t, false],
+    ["nothing decided yet", { reportsFiled: 30, dismissedRatio: null, messageRequestsSent: 0 }, t, false],
+    ["message requests while off", { reportsFiled: 0, dismissedRatio: null, messageRequestsSent: 999 }, t, false],
+    ["message requests once on", { reportsFiled: 0, dismissedRatio: null, messageRequestsSent: 50 }, { ...t, messageRequestsMin: 50 }, true],
+  ])("%s", (_n, s, th, expected) => {
+    expect(abuseSignalsCross(s, th)).toBe(expected);
   });
 });

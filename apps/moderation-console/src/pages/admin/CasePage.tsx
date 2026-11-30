@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { canDecideAppeal, type StaffActor } from "@safeplace/visibility-policy";
 import {
   AdminError,
+  type AbusePattern,
+  type PatternReport,
   DEFAULT_LADDER,
   DIRECT_PENALTIES,
   type AdminCase,
@@ -18,10 +20,11 @@ import { Empty } from "../../components/Empty";
 import { Check, Field, Radio } from "../../components/Field";
 import { Icon, type IconName } from "../../components/Icon";
 import { Avatar, Pill } from "../../components/Pill";
+import { Table } from "../../components/Table";
 import { adminCopy as c } from "../../copy/admin";
 import { reviewCopy } from "../../copy/review";
 import { clock, useNow } from "../review/context";
-import { accountState, AdminShell, dm, dmy, hm, KindPill, LanePill, MediaChipView, monthYear, rowLane, shortId, StatusPill, useAdmin, when } from "./context";
+import { accountState, AdminShell, dm, dmy, hm, KindPill, LanePill, MediaChipView, monthYear, pct, rowLane, shortId, StatusPill, useAdmin, when } from "./context";
 import { BanConfirm, MinorsDialog, PenaltyDialog, ReasonDialog, RemoveDialog } from "./dialogs";
 
 /** case_message_context's largest window (5, 15 … 105). */
@@ -54,7 +57,8 @@ const Crumb = ({ k }: { k?: AdminCase }) => (
       <>
         <b>· {c.case.title(shortId(k.id))}</b>
         <KindPill kind={k.kind} />
-        <LanePill lane={rowLane(k)} />
+        {/* Lab aCasePattern: the case page names the real lane; only the list has the patterns tab. */}
+        <LanePill lane={k.kind === "abuse_pattern" ? k.lane : rowLane(k)} />
       </>
     )}
   </>
@@ -240,7 +244,13 @@ function CasePage({ id }: { id: string }) {
   const canRemove = !!content && !content.deleted && !content.removed && content.kind in CONTENT_ICON;
   const sendable = k.media.some((m) => m.levels && !m.removed) && k.media_waiting === 0;
   const initialRule: RuleKey | null =
-    k.kind === "prohibited_media" ? "prohibited_media" : k.report ? (CATEGORY_RULE[k.report.category] ?? null) : null;
+    k.kind === "prohibited_media"
+      ? "prohibited_media"
+      : k.kind === "abuse_pattern"
+        ? "false_reporting"
+        : k.report
+          ? (CATEGORY_RULE[k.report.category] ?? null)
+          : null;
 
   const overlay =
     dialog === "penalty" && k.subject ? (
@@ -539,6 +549,31 @@ function CasePage({ id }: { id: string }) {
         )}
       </>
     );
+  } else if (k.kind === "abuse_pattern" && k.pattern) {
+    // Lab aCasePattern (fork 21). Warn is a false_reporting ladder offense: the
+    // warning step at once when it is the proposal, else the penalty dialog (lower needs a reason).
+    const warn = () =>
+      k.subject?.ladder_proposal === "warning"
+        ? void decide({ type: "ladder", rule_key: "false_reporting", penalty: "warning" })
+        : setDialog("penalty");
+    main = (
+      <>
+        <PatternView p={k.pattern as AbusePattern} reports={k.pattern_reports ?? []} />
+        <div className="c-decbar">
+          <Button icon="check" disabled={!canAct} onClick={() => void decide({ type: "dismiss" })}>
+            {c.decide.dismiss}
+          </Button>
+          <Button icon="alert" disabled={!canAct || !k.subject} onClick={warn}>
+            {c.pattern.warn}
+          </Button>
+          <span className="sp" />
+          <Button variant="pri" icon="gavel" disabled={!canAct || !k.subject} onClick={() => void decide({ type: "false_report" })}>
+            {c.pattern.falseCase}
+          </Button>
+        </div>
+      </>
+    );
+    side = subjectCard;
   } else {
     main = (
       <>
@@ -863,5 +898,49 @@ function AppealView({
       </div>
       <div className="c-colside">{subjectCard}</div>
     </div>
+  );
+}
+
+/** Lab aCasePattern: the numbers against their thresholds, then the reports filed and what came of them. */
+function PatternView({ p, reports }: { p: AbusePattern; reports: PatternReport[] }) {
+  const t = p.thresholds;
+  const ratio = pct(p.dismissed_ratio);
+  const tile = (label: string, value: string | number, hot: boolean, note?: string) => (
+    <div className={`c-tile${hot ? " amb" : ""}`}>
+      <span>{label}</span>
+      <b>{value}</b>
+      {note && <em>{note}</em>}
+    </div>
+  );
+  return (
+    <>
+      <div className="c-banner red" style={{ background: "#FBF3E2", color: "#8A5A0B" }}>
+        <Icon name="info" />
+        <span>{c.pattern.banner}</span>
+      </div>
+      <div className="c-tiles" style={{ gridTemplateColumns: "repeat(4,1fr)" }}>
+        {tile(c.pattern.filed(p.window_days), p.reports_filed, p.reports_filed >= t.reports_filed_min, c.pattern.threshold(String(t.reports_filed_min)))}
+        {tile(
+          c.pattern.dismissed,
+          ratio === null ? "—" : `${ratio}%`,
+          p.dismissed_ratio !== null && p.dismissed_ratio >= t.dismissed_ratio_min,
+          c.pattern.threshold(`${pct(t.dismissed_ratio_min)}%`)
+        )}
+        {tile(c.pattern.users, p.users_reported, false, p.top_user_reports ? c.pattern.topUser(p.top_user_reports) : undefined)}
+        {tile(c.pattern.upheld, p.reports_upheld, false)}
+      </div>
+      <Table columns={[c.pattern.columns.date, c.pattern.columns.whom, c.pattern.columns.category, c.pattern.columns.outcome]}>
+        {reports.map((r, i) => (
+          <tr key={i}>
+            <td>{dm(r.created_at)}</td>
+            <td>
+              <b>{r.target_name ?? "—"}</b>
+            </td>
+            <td>{c.categories[r.category] ?? r.category}</td>
+            <td>{c.pattern.outcomes[r.outcome]}</td>
+          </tr>
+        ))}
+      </Table>
+    </>
   );
 }

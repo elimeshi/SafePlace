@@ -195,6 +195,31 @@ export function ladderProposal(activeStrikes: number, ladder: readonly PenaltyTy
   return step;
 }
 
+/** One user's abuse-signal numbers over the window (plan §4.3, fork 21). */
+export interface AbuseSignals {
+  reportsFiled: number;
+  /** Dismissed / decided reports; null while none is decided. */
+  dismissedRatio: number | null;
+  messageRequestsSent: number;
+}
+export interface AbuseThresholds {
+  reportsFiledMin: number;
+  dismissedRatioMin: number;
+  /** null: off (message requests go live with Phase 7). */
+  messageRequestsMin: number | null;
+}
+
+/**
+ * Whether a user's signals open a pattern case for an admin (fork 21): many
+ * reports filed that were mostly dismissed (07 §3.5), or a mass of message
+ * requests (09 §3.6). It only flags; nothing happens to the user.
+ */
+export function abuseSignalsCross(s: AbuseSignals, t: AbuseThresholds): boolean {
+  const reports = s.reportsFiled >= t.reportsFiledMin && s.dismissedRatio !== null && s.dismissedRatio >= t.dismissedRatioMin;
+  const requests = t.messageRequestsMin !== null && s.messageRequestsSent >= t.messageRequestsMin;
+  return reports || requests;
+}
+
 type Pause = { start: Date; end: Date };
 
 /** Pauses sorted and merged into disjoint [start, end) millisecond windows. */
