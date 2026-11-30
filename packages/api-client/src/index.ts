@@ -11,3 +11,7 @@ export * from "./interactions";
 export * from "./comments";
 export * from "./compose";
 export * from "./account";
+export * from "./profile";
+export * from "./avatar";
+export * from "./people";
+export * from "./blocks";
