@@ -6,12 +6,7 @@
 export const feedScreenCopy = {
   /** Not in the lab (open item): fold affordance for long posts. */
   readMore: "קרא עוד",
-  /** Not in the lab: the Profile tab's placeholder wording. */
-  profileComingSoon: {
-    title: "הפרופיל בדרך",
-    message: "בקרוב תוכל לראות כאן את הפרופיל שלך ואת מה ששמרת.",
-  },
-  /** Not in the lab: group / space / author pages arrive in Phase 5. */
+  /** Not in the lab: group / space pages arrive in Phase 5b. */
   pageComingSoon: {
     title: "הדף הזה בדרך",
     message: "בקרוב תוכל להיכנס לכאן ולראות עוד.",
@@ -20,7 +15,6 @@ export const feedScreenCopy = {
   /** Not in the lab: shown when an author's name cannot be resolved. */
   unknownAuthor: "משתמש",
   searchTitle: "חיפוש",
-  profileTitle: "פרופיל",
   time: {
     now: "עכשיו",
     minutes: (n: number) => `לפני ${n} דק׳`,

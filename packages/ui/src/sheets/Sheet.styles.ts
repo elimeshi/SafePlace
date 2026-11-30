@@ -53,9 +53,11 @@ export interface SheetRowStyleArgs {
   selected?: boolean;
   /** Report rows: 10px vertical padding instead of 13. */
   dense?: boolean;
+  /** Block row (lab `style="color:var(--c-danger)"`): label and glyph red, hint stays muted. */
+  danger?: boolean;
 }
 
-export function resolveSheetRowStyle({ disabled, selected, dense }: SheetRowStyleArgs): {
+export function resolveSheetRowStyle({ disabled, selected, dense, danger }: SheetRowStyleArgs): {
   row: ViewStyle;
   text: ViewStyle;
   label: TextStyle;
@@ -77,9 +79,9 @@ export function resolveSheetRowStyle({ disabled, selected, dense }: SheetRowStyl
       backgroundColor: selected ? theme.colors.background : "transparent",
     },
     text: { flex: 1, flexDirection: "column", gap: 2 },
-    label: { ...assistant(15.5), color: theme.colors.ink900 },
+    label: { ...assistant(15.5), color: danger ? theme.colors.danger : theme.colors.ink900 },
     hint: { ...assistant(12.5), color: theme.colors.ink400 },
-    iconColor: theme.colors.primary,
+    iconColor: danger ? theme.colors.danger : theme.colors.primary,
     iconSize: 22,
     trailingColor: theme.colors.ink400,
     tile: { width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center" },

@@ -6,6 +6,7 @@ import type { Comment, MediaView, ReportTargetType } from "@safeplace/api-client
 import type { WriteAction } from "@safeplace/visibility-policy";
 import { feedbackCopy } from "@safeplace/ui";
 import { useRestriction } from "@/screens/restriction/context";
+import { profileCopy } from "@/screens/profile/copy";
 import { postCopy } from "./copy";
 import type { OutgoingImage, PostBackend, ScreenData } from "./data";
 import {
@@ -37,6 +38,8 @@ export type Sheet =
   | { type: "shareTargets" }
   | { type: "comment"; commentId: string }
   | { type: "report"; target: { type: ReportTargetType; id: string } }
+  /** 07 §7.3 confirm for the post's or a comment's author. */
+  | { type: "block"; userId: string; name: string }
   /** Dev only: the lab's combined comment-menu catalog. */
   | { type: "commentCatalog"; commentId: string };
 
@@ -267,6 +270,21 @@ export function usePostController(backend: PostBackend, postId: string, init: De
     });
   };
 
+  /**
+   * Block (07 §7.3). Blocking the post's author re-reads the post, which the
+   * database no longer serves (the unavailable state); a commenter's comments
+   * leave the screen at once. Interactions stay allowed while suspended.
+   */
+  const block = async (userId: string, name: string) => {
+    setSheet(null);
+    await guarded(async () => {
+      await backend.block(userId);
+      dispatch({ type: "hideAuthor", userId });
+      flash(profileCopy.block.toast(name));
+      if (load.status === "ready" && load.data.post?.post.authorId === userId) await loadPost();
+    }, "interaction");
+  };
+
   const shareTo = async (groupId: string) => {
     setSheet(null);
     await guarded(async () => {
@@ -331,6 +349,7 @@ export function usePostController(backend: PostBackend, postId: string, init: De
     copyLink,
     submitReport,
     mute,
+    block,
     shareTo,
     dismissNotice,
     removeOwnMedia,

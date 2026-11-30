@@ -1,0 +1,244 @@
+[
+  {
+    "name": "me",
+    "lab": {
+      "screen": "me",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=me",
+      "selector": "[data-testid=lab-me]"
+    }
+  },
+  {
+    "name": "following",
+    "lab": {
+      "screen": "following",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=following",
+      "selector": "[data-testid=lab-following]"
+    }
+  },
+  {
+    "name": "followers",
+    "lab": {
+      "screen": "followers",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=followers",
+      "selector": "[data-testid=lab-followers]"
+    }
+  },
+  {
+    "name": "peopleEmpty",
+    "lab": {
+      "screen": "peopleEmpty",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=peopleEmpty",
+      "selector": "[data-testid=lab-peopleEmpty]"
+    }
+  },
+  {
+    "name": "saved",
+    "lab": {
+      "screen": "saved",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=saved",
+      "selector": "[data-testid=lab-saved]"
+    }
+  },
+  {
+    "name": "savedEmpty",
+    "lab": {
+      "screen": "savedEmpty",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=savedEmpty",
+      "selector": "[data-testid=lab-savedEmpty]"
+    }
+  },
+  {
+    "name": "savedMenu",
+    "lab": {
+      "screen": "savedMenu",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=savedMenu",
+      "selector": "[data-testid=lab-savedMenu]"
+    }
+  },
+  {
+    "name": "profile",
+    "lab": {
+      "screen": "profile",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=profile",
+      "selector": "[data-testid=lab-profile]"
+    }
+  },
+  {
+    "name": "profileGrid",
+    "lab": {
+      "screen": "profileGrid",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=profileGrid",
+      "selector": "[data-testid=lab-profileGrid]"
+    }
+  },
+  {
+    "name": "profileOwn",
+    "lab": {
+      "screen": "profileOwn",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=profileOwn",
+      "selector": "[data-testid=lab-profileOwn]"
+    }
+  },
+  {
+    "name": "profileFiltered",
+    "lab": {
+      "screen": "profileFiltered",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=profileFiltered",
+      "selector": "[data-testid=lab-profileFiltered]"
+    }
+  },
+  {
+    "name": "profileEmpty",
+    "lab": {
+      "screen": "profileEmpty",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=profileEmpty",
+      "selector": "[data-testid=lab-profileEmpty]"
+    }
+  },
+  {
+    "name": "profileUnavailable",
+    "lab": {
+      "screen": "profileUnavailable",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=profileUnavailable",
+      "selector": "[data-testid=lab-profileUnavailable]"
+    }
+  },
+  {
+    "name": "profileLoading",
+    "lab": {
+      "screen": "profileLoading",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=profileLoading",
+      "selector": "[data-testid=lab-profileLoading]"
+    }
+  },
+  {
+    "name": "profileError",
+    "lab": {
+      "screen": "profileError",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=profileError",
+      "selector": "[data-testid=lab-profileError]"
+    }
+  },
+  {
+    "name": "profileMenu",
+    "lab": {
+      "screen": "profileMenu",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=profileMenu",
+      "selector": "[data-testid=lab-profileMenu]"
+    }
+  },
+  {
+    "name": "reportUser",
+    "lab": {
+      "screen": "reportUser",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=reportUser",
+      "selector": "[data-testid=lab-reportUser]"
+    }
+  },
+  {
+    "name": "about",
+    "lab": {
+      "screen": "about",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=about",
+      "selector": "[data-testid=lab-about]"
+    }
+  },
+  {
+    "name": "blockConfirm",
+    "lab": {
+      "screen": "blockConfirm",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=blockConfirm",
+      "selector": "[data-testid=lab-blockConfirm]"
+    }
+  },
+  {
+    "name": "blockedToast",
+    "lab": {
+      "screen": "blockedToast",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=blockedToast",
+      "selector": "[data-testid=lab-blockedToast]"
+    }
+  },
+  {
+    "name": "postMenuBlock",
+    "lab": {
+      "screen": "postMenuBlock",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=postMenuBlock",
+      "selector": "[data-testid=lab-postMenuBlock]"
+    }
+  },
+  {
+    "name": "commentMenuBlock",
+    "lab": {
+      "screen": "commentMenuBlock",
+      "selector": ".screen"
+    },
+    "app": {
+      "url": "/gallery?screen=commentMenuBlock",
+      "selector": "[data-testid=lab-commentMenuBlock]"
+    }
+  }
+]

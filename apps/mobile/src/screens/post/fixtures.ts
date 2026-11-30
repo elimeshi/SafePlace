@@ -198,6 +198,7 @@ export function createFixtureBackend(scene: Scene): PostBackend {
     sendComment: (p) =>
       Promise.resolve(comment(`new-${Date.now()}`, ME, p.text, 0, { parentCommentId: p.parentCommentId, replyToUserId: p.replyToUserId })),
     mute: ok,
+    block: ok,
     report: ok,
     shareToGroup: ok,
     removeMedia: ok,

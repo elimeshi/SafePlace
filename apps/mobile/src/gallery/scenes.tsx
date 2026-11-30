@@ -51,6 +51,7 @@ import {
 import { contentNoticeProps } from "@/lib/contentNotice";
 import { SCENES_5A_FILTER } from "./scenes-5a-filter";
 import { ACCOUNT_SCENES } from "./scenes-5a-account";
+import { SCENES_5A_PROFILE } from "./scenes-5a-profile";
 
 /**
  * The 24 lab screens (docs/design/phase-4-feed/feed-lab.html, `?screen=<name>`)
@@ -429,6 +430,7 @@ export const SCENES: Record<string, () => ReactElement> = {
     </Phone>
   ),
   ...SCENES_5A_FILTER,
+  ...SCENES_5A_PROFILE,
 };
 
 export const SCENE_NAMES = Object.keys(SCENES);

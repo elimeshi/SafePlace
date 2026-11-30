@@ -29,6 +29,8 @@ describe("sheet rows (lab .srow)", () => {
     expect(resolveSheetRowStyle({ disabled: true }).row.opacity).toBe(0.45);
     expect(resolveSheetRowStyle({ selected: true }).row.backgroundColor).toBe("#F3F5FC");
     expect(resolveSheetRowStyle({ dense: true }).row.paddingVertical).toBe(10);
+    // Block row: label and glyph red, hint stays muted (personal-lab blockRow).
+    expect(resolveSheetRowStyle({ danger: true })).toMatchObject({ label: { color: "#C53030" }, iconColor: "#C53030", hint: { color: "#8A93B5" } });
   });
   it("checkbox 22px radius 7; radio 22px with an 11px dot", () => {
     expect(resolveSheetControlStyle("checkbox", true).box).toMatchObject({ width: 22, borderRadius: 7, backgroundColor: "#2E3A8C" });
