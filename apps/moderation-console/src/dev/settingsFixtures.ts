@@ -41,7 +41,7 @@ const config = (): ConfigSnapshot => ({
     abuse_message_requests_min: null,
     price_per_1k: { "claude-haiku-5-5": 1.1, "claude-sonnet-5-5": 4.5 },
   },
-  locked: ["region_blur_enabled"],
+  editable: ["low_max", "high_min", "model_id", "escalation_model_id", "batch_size", "ai_answer_mode", "price_per_1k"],
   can_edit: true,
   changes: { high_min: { at: today(9, 12), by_name: "אלי מ." } },
 });

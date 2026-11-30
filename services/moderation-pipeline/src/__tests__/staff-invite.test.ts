@@ -80,7 +80,7 @@ describe("POST /staff/invite", () => {
 });
 
 describe("issueStaffLink", () => {
-  function fakeSupabase(user: { email_confirmed_at?: string } | null, member: { role: string; active: boolean }, verified = false) {
+  function fakeSupabase(user: { email_confirmed_at?: string } | null, member: { role: string; active: boolean; link: string }, verified = false) {
     const admin = {
       listUsers: vi.fn(async () => ({ data: { users: user ? [{ id: "u1", email: "a@b.c", ...user }] : [] }, error: null })),
       createUser: vi.fn(async () => ({ data: { user: { id: "u1", email: "a@b.c" } }, error: null })),
@@ -92,15 +92,30 @@ describe("issueStaffLink", () => {
   }
   const req = { email: "a@b.c", role: "reviewer", displayName: "A", invitedBy: "u-senior" } as const;
 
+  // The console path issues whatever link SQL decided, from the auth state it was given.
   it.each([
-    ["a new email gets an invite", null, true, false, { status: "invite", link: "link:invite" }],
-    ["an unfinished onboarding gets a recovery link", { email_confirmed_at: "2026-11-01" }, true, false, { status: "recovery", link: "link:recovery" }],
-    ["an enrolled member gets no link", { email_confirmed_at: "2026-11-01" }, true, true, { status: "active" }],
-    ["a deactivated member gets no link", {}, false, false, { status: "inactive" }],
-  ] as const)("%s", async (_, user, active, verified, expected) => {
-    const f = fakeSupabase(user, { role: "reviewer", active }, verified);
+    ["a new email gets an invite", null, false, "invite", true, { status: "invite", link: "link:invite" }],
+    ["an unfinished onboarding gets a recovery link", { email_confirmed_at: "2026-11-01" }, false, "recovery", true, { status: "recovery", link: "link:recovery" }],
+    ["an enrolled member gets no link", { email_confirmed_at: "2026-11-01" }, true, "none", true, { status: "active" }],
+    ["a deactivated member gets no link", {}, false, "none", false, { status: "inactive" }],
+  ] as const)("%s", async (_, user, verified, link, active, expected) => {
+    const f = fakeSupabase(user, { role: "reviewer", active, link }, verified);
     expect(await issueStaffLink(f.client, req)).toEqual({ role: "reviewer", ...expected });
     expect(f.admin.createUser).toHaveBeenCalledTimes(user ? 0 : 1);
-    expect(f.rpc).toHaveBeenCalledWith("staff_invite_member", expect.objectContaining({ p_inviter: "u-senior", p_user_id: "u1" }));
+    expect(f.rpc).toHaveBeenCalledWith(
+      "staff_invite_member",
+      expect.objectContaining({ p_inviter: "u-senior", p_user_id: "u1", p_confirmed: Boolean(user && "email_confirmed_at" in user), p_onboarded: verified })
+    );
+    expect(f.admin.generateLink).toHaveBeenCalledTimes(link === "none" ? 0 : 1);
+  });
+
+  it("maps SQL's refusal of an existing senior admin to a 409", async () => {
+    const f = fakeSupabase({ email_confirmed_at: "2026-11-01" }, { role: "senior_admin", active: true, link: "recovery" });
+    f.rpc.mockResolvedValueOnce({ data: null, error: { code: "55000", message: "senior" } } as never);
+    const err = await issueStaffLink(f.client, req).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(StaffInviteError);
+    const res = await createStaffInviteHandler({ backend: { caller: async () => SENIOR, issue: async () => { throw err; } }, consoleOrigin: CONSOLE })(post());
+    expect([res.status, await res.json()]).toEqual([409, { error: "senior_account" }]);
+    expect(f.admin.generateLink).not.toHaveBeenCalled();
   });
 });

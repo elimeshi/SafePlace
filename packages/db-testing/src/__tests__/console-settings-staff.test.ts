@@ -24,6 +24,7 @@ beforeAll(async () => {
   await seedFixtures(db.raw);
   await seedStaff(db.raw);
   // Two of the abuse track's keys (migration 20261201100000), when this branch lacks it.
+  // The constraints of 20261201100200 hold for direct writes too (below).
   await raw(`alter table moderation.moderation_config
     add column if not exists abuse_dismissed_ratio_min numeric not null default 0.80
       check (abuse_dismissed_ratio_min >= 0 and abuse_dismissed_ratio_min <= 1),
@@ -38,7 +39,8 @@ describe("settings", () => {
     const cfg = await call(STAFF.admin, "config_get()");
     expect(cfg.values).toMatchObject({ high_min: 0.8, ai_answer_mode: "blind_then_feedback", sla_urgent_minutes: 60 });
     expect(cfg.values).not.toHaveProperty("id");
-    expect(cfg.locked).toContain("region_blur_enabled");
+    expect(cfg.editable).toContain("abuse_decided_min");
+    expect(cfg.editable).not.toContain("region_blur_enabled");
     expect(cfg.can_edit).toBe(false);
     expect((await call(STAFF.senior, "config_get()")).can_edit).toBe(true);
     await expect(call(STAFF.reviewer, "config_get()")).rejects.toThrow(/staff access denied/);
@@ -64,7 +66,7 @@ describe("settings", () => {
     await set(STAFF.senior, "escalation_model_id", "claude-sonnet-5-5");
     await set(STAFF.senior, "escalation_model_id", null);
     await set(STAFF.senior, "price_per_1k", { "claude-haiku-5-5": 1.2, "claude-sonnet-5-5": 0 });
-    // A column another migration adds is a setting with no change here, validated by its own check.
+    // The abuse track's keys are on the allow-list and validated by their own checks.
     await set(STAFF.senior, "abuse_message_requests_min", 3);
     await set(STAFF.senior, "abuse_message_requests_min", null);
     await expect(set(STAFF.senior, "abuse_dismissed_ratio_min", 1.5)).rejects.toThrow(/invalid value/);
@@ -86,11 +88,37 @@ describe("settings", () => {
     ["no reason", "claim_minutes", 15, "  ", /needs a reason/],
     ["no change", "claim_minutes", 10, "tuning", /unchanged/],
     ["a price list that is not an object", "price_per_1k", [1], "tuning", /invalid value/],
+    // Security review 2026-11-30: every value a senior can save stays inside safe limits.
+    ["a key off the allow-list", "updated_at", "2026-01-01", "tuning", /unknown setting/],
+    ["a key that is SQL", 'low_max" = 0; --', 0, "tuning", /unknown setting/],
+    ["a nested ladder", "ladder", [["warning", "suspension_24h"]], "tuning", /invalid value/],
+    ["a ladder with a null step", "ladder", ["warning", null], "tuning", /invalid value/],
+    ["a ladder that steps down", "ladder", ["permanent_ban", "warning"], "tuning", /invalid value/],
+    ["a ladder of 7 steps", "ladder", Array(7).fill("warning"), "tuning", /invalid value/],
+    ["audit retention below 730 days", "audit_retention_days", 729, "tuning", /invalid value/],
+    ["a removed-media hold below 90 days", "removed_media_hold_days", 89, "tuning", /invalid value/],
+    ["a claim lock over 4 hours", "claim_minutes", 241, "tuning", /invalid value/],
+    ["a case lock over 4 hours", "case_lock_minutes", 241, "tuning", /invalid value/],
+    ["an SLA over 7 days", "sla_appeals_minutes", 10081, "tuning", /invalid value/],
+    ["a 200k-character model id", "model_id", "x".repeat(200_000), "tuning", /invalid value/],
+    ["a copy: model id", "model_id", "copy:abc", "tuning", /invalid value/],
+    ["an uppercase model id", "escalation_model_id", "Claude", "tuning", /invalid value/],
+    ["a copy: key in the price list", "price_per_1k", { "copy:m": 1 }, "tuning", /invalid value/],
     ["a negative price", "price_per_1k", { m: -1 }, "tuning", /invalid value/],
     ["a price that is not a number", "price_per_1k", { m: "1" }, "tuning", /invalid value/],
     ["a blank model id in the price list", "price_per_1k", { " ": 1 }, "tuning", /invalid value/],
   ])("refuses %s", async (_, key, value, reason, error) => {
     await expect(set(STAFF.senior, key, value, reason)).rejects.toThrow(error);
+  });
+
+  it("the same limits hold for a direct service-role write, so a ladder proposal can never be NULL", async () => {
+    for (const sql of [
+      `update moderation.moderation_config set ladder = '{{warning,suspension_24h}}'`,
+      `update moderation.moderation_config set audit_retention_days = 1`,
+      `update moderation.pipeline_config set model_id = 'copy:x'`,
+    ]) {
+      await expect(db.asService((q) => q.query(sql))).rejects.toThrow(/check constraint/);
+    }
   });
 
   it("SLA pauses: admins list, seniors add and remove with a reason, both audited", async () => {
@@ -100,6 +128,9 @@ describe("settings", () => {
     );
     await expect(call(STAFF.admin, "sla_pause_add(now(), now() + interval '1 day', null, 'x')")).rejects.toThrow(/staff access denied/);
     await expect(call(STAFF.senior, "sla_pause_add(now() + interval '2 days', now() + interval '1 day', null, 'x')")).rejects.toThrow(/invalid pause/);
+    for (const window of ["now(), now() + interval '100 years'", "now() - interval '10 years', now() + interval '1 minute'"]) {
+      await expect(call(STAFF.senior, `sla_pause_add(${window}, null, 'x')`)).rejects.toThrow(/invalid pause/);
+    }
     const list = await db.asStaff(STAFF.admin, (q) => q.query<J>(`select * from console.sla_pause_list()`)).then((r) => r.rows);
     expect(list.map((p) => p.id)).toContain(id);
     await call(STAFF.senior, "sla_pause_remove($1, 'wrong date')", [id]);
@@ -131,6 +162,19 @@ describe("staff management", () => {
       target_id: STAFF.reviewer2,
       reason: "promoted",
       detail: { old: "reviewer", new: "admin" },
+    });
+  });
+
+  it("a demotion frees the member's case takes", async () => {
+    const [c] = await raw<{ id: string }>(
+      `insert into moderation.conduct_cases (kind, lane, status, taken_by, taken_until)
+       values ('report', 'standard', 'in_review', $1, now() + interval '30 minutes') returning id`,
+      [STAFF.reviewer2]
+    );
+    await call(STAFF.senior, "staff_set_role($1, 'reviewer', 'back to review')", [STAFF.reviewer2]);
+    expect((await raw(`select taken_by, status from moderation.conduct_cases where id = $1`, [c!.id]))[0]).toEqual({
+      taken_by: null,
+      status: "pending",
     });
   });
 
@@ -167,13 +211,26 @@ describe("staff management", () => {
   it("staff_invite_member: service role only, re-checks the inviter, records invited_by and audits", async () => {
     const id = "00000000-0000-0000-0000-0000000005c0";
     await raw(`insert into auth.users (id, email, raw_app_meta_data) values ($1, 'new@staff.test', '{"staff":true}')`, [id]);
-    const invite = (inviter: string) =>
-      db.asService((q) => q.query<{ r: J }>(`select moderation.staff_invite_member($1, $2, 'reviewer', 'Nechama') as r`, [inviter, id]));
-    await expect(db.asStaff(STAFF.senior, (q) => q.query(`select moderation.staff_invite_member($1, $1, 'reviewer', 'x')`, [STAFF.senior]))).rejects.toThrow(/permission denied/);
+    const invite = (inviter: string, target = id, confirmed = false, onboarded = false) =>
+      db
+        .asService((q) =>
+          q.query<{ r: J }>(`select moderation.staff_invite_member($1, $2, 'reviewer', 'Nechama', $3, $4) as r`, [inviter, target, confirmed, onboarded])
+        )
+        .then((r) => r.rows[0]!.r);
+    await expect(
+      db.asStaff(STAFF.senior, (q) => q.query(`select moderation.staff_invite_member($1, $1, 'reviewer', 'x', false, false)`, [STAFF.senior]))
+    ).rejects.toThrow(/permission denied/);
     await expect(invite(STAFF.admin)).rejects.toThrow(/staff access denied/);
-    expect((await invite(STAFF.senior)).rows[0]!.r).toEqual({ role: "reviewer", active: true, existing: false });
+    expect(await invite(STAFF.senior)).toEqual({ role: "reviewer", active: true, existing: false, link: "invite" });
     expect((await raw(`select invited_by from staff.members where user_id = $1`, [id]))[0]!.invited_by).toBe(STAFF.senior);
-    expect((await invite(STAFF.senior)).rows[0]!.r.existing).toBe(true);
-    expect(await lastAudit("staff.invite")).toMatchObject({ actor_id: STAFF.senior, target_id: id });
+    // The link kind follows the auth state and is in the audit row.
+    expect((await invite(STAFF.senior, id, true)).link).toBe("recovery");
+    expect(await lastAudit("staff.invite")).toMatchObject({ actor_id: STAFF.senior, target_id: id, detail: { existing: true, link: "recovery" } });
+    expect((await invite(STAFF.senior, id, true, true)).link).toBe("none");
+    // An existing senior admin is never re-linked from the console (security review 2026-11-30).
+    const second = "00000000-0000-0000-0000-0000000005c1";
+    await raw(`insert into auth.users (id, email, raw_app_meta_data) values ($1, 'senior2@staff.test', '{"staff":true}')`, [second]);
+    await raw(`insert into staff.members (user_id, display_name, role) values ($1, 'senior2', 'senior_admin')`, [second]);
+    await expect(invite(STAFF.senior, second, true)).rejects.toThrow(/existing senior admin/);
   });
 });

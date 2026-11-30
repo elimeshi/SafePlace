@@ -11,8 +11,8 @@ import type { StaffRole } from "@safeplace/visibility-policy";
 /** `config_get`: every column of pipeline_config and moderation_config, by key. */
 export interface ConfigSnapshot {
   values: Record<string, unknown>;
-  /** Shown but never editable (region blur, fork 24). */
-  locked: string[];
+  /** The editable keys (moderation.config_editable_keys); every other one, region blur included, is locked. */
+  editable: string[];
   can_edit: boolean;
   /** The latest change per key (lab "שונה היום ע״י אלי מ."). */
   changes: Record<string, { at: string; by_name: string | null }>;
@@ -57,6 +57,7 @@ export type SettingsErrorCode =
   | "invalid"
   | "not_found"
   | "not_eligible"
+  | "senior_account"
   | "network";
 
 export class SettingsError extends Error {
@@ -138,6 +139,10 @@ export function supabaseSettingsApi(supabase: SupabaseClient, pipelineBase: stri
         });
       } catch (e) {
         throw e instanceof SettingsError ? e : new SettingsError("network");
+      }
+      if (res.status === 409) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new SettingsError(body?.error === "senior_account" ? "senior_account" : "not_eligible");
       }
       if (!res.ok) throw new SettingsError(INVITE_STATUS[res.status] ?? "network");
       return (await res.json()) as InviteResult;

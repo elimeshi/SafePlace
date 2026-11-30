@@ -200,13 +200,13 @@ it("5: counts answer app readers only", async () => {
   }
 });
 
-it("7: no moderation function is executable by a client role; no console function by anon or PUBLIC", async () => {
+it("7: no moderation function is executable by a client role; no console or staff function by anon or PUBLIC", async () => {
   const { rows } = await raw(`
     select n.nspname || '.' || p.proname as fn
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
      where (n.nspname = 'moderation' and (has_function_privilege('anon', p.oid, 'execute')
                                           or has_function_privilege('authenticated', p.oid, 'execute')))
-        or (n.nspname = 'console' and (has_function_privilege('anon', p.oid, 'execute')
+        or (n.nspname in ('console', 'staff') and (has_function_privilege('anon', p.oid, 'execute')
                                        or exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
                                                    where a.grantee = 0)))`);
   expect(rows).toEqual([]);

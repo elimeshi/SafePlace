@@ -11,7 +11,7 @@ afterEach(cleanup);
 
 const snapshot = (can_edit: boolean): ConfigSnapshot => ({
   values: { low_max: 0.2, high_min: 0.8, model_id: "m", escalation_model_id: null, ai_answer_mode: "blind", batch_size: 20 },
-  locked: ["region_blur_enabled"],
+  editable: ["low_max", "high_min", "batch_size"],
   can_edit,
   changes: {},
 });

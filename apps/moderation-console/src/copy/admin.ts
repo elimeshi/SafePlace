@@ -616,6 +616,7 @@ export const settingsCopy = {
     invalid: "השרת דחה את הערך. בדוק את הטווח ונסה שוב.",
     not_found: "הפריט לא נמצא. הנתונים נטענו מחדש.",
     not_eligible: "הכתובת הזו שייכת לחשבון של משתמש באפליקציה, ואי אפשר להפוך אותו לאיש צוות.",
+    senior_account: "זה חשבון של מנהל בכיר קיים. מהקונסולה אי אפשר להנפיק לו קישור.",
     network: "הפעולה לא הצליחה. נסה שוב.",
   } satisfies Record<SettingsErrorCode, string>,
 } as const;

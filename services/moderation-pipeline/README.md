@@ -104,6 +104,10 @@ access token as `Authorization: Bearer <jwt>`.
 - The response is `{status, role, link?}`: `invite` (a one-time link),
   `recovery` (onboarding was never finished: a new set-password link), or
   `active` / `inactive` (no link). No email is sent. Responses are `no-store`.
+- SQL (`moderation.staff_invite_member`) decides the link from the auth state
+  and audits its kind (`invite`, `recovery` or `none`). An existing senior
+  admin is never re-linked: `409 senior_account` (the bootstrap script is the
+  only way to re-link one).
 - `409 not_eligible`: the email belongs to an app account. Any other failure is
   a bare 500 with nothing from the error in it.
 - Links land on `${REVIEW_CONSOLE_ORIGIN}/login/set-password`; add it to the

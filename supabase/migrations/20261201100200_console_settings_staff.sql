@@ -6,12 +6,13 @@
 --
 -- Settings (fork 24): admins read, senior admins edit. A setting is a column
 -- of moderation.pipeline_config or moderation.moderation_config (one row
--- each), so a threshold the abuse-pattern migration adds there is editable
--- with no change here. The column type and the table's check constraints are
--- the validation; config_set adds the JSON-type check, a required reason, and
--- an audit row with old → new. Region blur is locked: it waits for a product
--- decision (fork 24, ADR 0012). price_per_1k must be an object of model id →
--- non-negative number.
+-- each) named in moderation.config_editable_keys(); any other column, region
+-- blur included (fork 24, ADR 0012), is locked until added there. The column
+-- type and the check constraints below are the validation, so a direct
+-- service-role write is held to the same limits: retention and removed-media
+-- hold floors (legal #31, fork 22: raise, never lower), upper bounds on locks
+-- and SLA windows, a well-formed ladder, model ids of a fixed shape. config_set
+-- adds the JSON-type check, a required reason, and an audit row old → new.
 -- Changes apply to new work only: sla_due_at is set once at creation (§3.6).
 --
 -- SLA pauses (§10 q7): senior admins add and remove Shabbat / Yom Tov windows
@@ -28,7 +29,10 @@
 -- Invite: the pipeline's POST /staff/invite verifies the caller (console.me()
 -- with the caller's JWT), creates the auth user with the service role, and
 -- writes the member through moderation.staff_invite_member, which re-checks
--- the inviter, records invited_by and audits the invite.
+-- the inviter, decides the link (invite, recovery for unfinished onboarding,
+-- none), records invited_by and audits the invite with the link kind. An
+-- existing senior admin is never re-linked from the console: a recovery link
+-- to a senior account would hand it to whoever holds the inviting session.
 -- ============================================================================
 
 -- Every console change carries a written reason (audit_log.reason).
@@ -42,11 +46,69 @@ end;
 $$;
 
 -- --- settings ------------------------------------------------------------------------
--- Columns that exist in the config tables but are not editable from the console.
-create function moderation.config_locked_keys()
+-- The editable settings. Every other column of the two config tables is locked.
+create function moderation.config_editable_keys()
   returns text[] language sql immutable set search_path = '' as $$
-  select array['region_blur_enabled'];
+  select array[
+    -- pipeline_config
+    'low_max', 'high_min', 'model_id', 'escalation_model_id', 'batch_size',
+    -- moderation_config
+    'ai_answer_mode', 'claim_minutes', 'case_lock_minutes',
+    'sla_urgent_minutes', 'sla_images_minutes', 'sla_standard_minutes', 'sla_appeals_minutes',
+    'sla_at_risk_ratio', 'strike_days', 'ladder', 'removed_media_hold_days', 'audit_retention_days',
+    'price_per_1k',
+    -- abuse patterns (migration 20261201100000)
+    'abuse_window_days', 'abuse_reports_filed_min', 'abuse_decided_min', 'abuse_dismissed_ratio_min',
+    'abuse_message_requests_min'
+  ];
 $$;
+
+-- A model id as the providers spell them ("claude-haiku-5-5"); nothing else
+-- (no "copy:" pseudo-ids, no free text).
+create function moderation.model_id_valid(p text)
+  returns boolean language sql immutable set search_path = '' as $$
+  select p ~ '^[a-z0-9][a-z0-9.\-]{0,63}$';
+$$;
+
+-- 1 to 6 known steps, one dimension, no nulls, never stepping down.
+create function moderation.ladder_valid(p text[])
+  returns boolean language sql immutable set search_path = '' as $$
+  select array_ndims(p) = 1
+     and cardinality(p) between 1 and 6
+     and array_position(p, null) is null
+     and p <@ array['warning', 'suspension_24h', 'suspension_7d', 'permanent_ban']
+     -- array order is the rank (moderation.penalty_rank), inlined: a check constraint
+     -- runs with the writer's rights, and penalty_rank is not granted to service_role.
+     and not exists (select 1 from generate_subscripts(p, 1) i
+                      where i > 1
+                        and array_position(array['warning', 'suspension_24h', 'suspension_7d', 'permanent_ban'], p[i])
+                          < array_position(array['warning', 'suspension_24h', 'suspension_7d', 'permanent_ban'], p[i - 1]));
+$$;
+
+-- model id → non-negative number.
+create function moderation.price_list_valid(p jsonb)
+  returns boolean language sql immutable set search_path = '' as $$
+  select jsonb_typeof(p) = 'object'
+     and not exists (select 1 from jsonb_each(p) e
+                      where not moderation.model_id_valid(e.key)
+                         or case when jsonb_typeof(e.value) = 'number' then (e.value)::numeric < 0 else true end);
+$$;
+
+-- The seeded values satisfy all of these (defaults; nothing edited them before 8b).
+alter table moderation.moderation_config
+  add constraint config_retention_floors
+    check (audit_retention_days >= 730 and removed_media_hold_days >= 90),
+  add constraint config_lock_bounds
+    check (claim_minutes <= 240 and case_lock_minutes <= 240),
+  add constraint config_sla_bounds
+    check (sla_urgent_minutes <= 10080 and sla_images_minutes <= 10080
+           and sla_standard_minutes <= 10080 and sla_appeals_minutes <= 10080),
+  add constraint config_ladder_valid check (moderation.ladder_valid(ladder)),
+  add constraint config_price_list_valid check (moderation.price_list_valid(price_per_1k));
+alter table moderation.pipeline_config
+  add constraint config_model_ids_valid
+    check (moderation.model_id_valid(model_id)
+           and (escalation_model_id is null or moderation.model_id_valid(escalation_model_id)));
 
 -- Every setting value, the locked keys, whether the caller may edit, and the
 -- latest change per key (lab aSettings "שונה היום ע״י אלי מ.").
@@ -63,7 +125,7 @@ begin
   return jsonb_build_object(
     'values', (to_jsonb(moderation.get_pipeline_config()) || to_jsonb(moderation.get_moderation_config()))
               - 'id' - 'updated_at',
-    'locked', to_jsonb(moderation.config_locked_keys()),
+    'editable', to_jsonb(moderation.config_editable_keys()),
     'can_edit', v_role = 'senior_admin',
     'changes', coalesce((
       select jsonb_object_agg(k.target_id, jsonb_build_object('at', k.at, 'by_name', k.by_name))
@@ -90,9 +152,6 @@ declare
 begin
   perform staff.require('senior_admin');
   perform moderation.require_reason(p_reason);
-  if p_key = any (moderation.config_locked_keys()) then
-    raise exception 'setting % is locked', p_key using errcode = '22023';
-  end if;
 
   select c.table_name::text, c.data_type::text, c.is_nullable = 'YES'
     into v_table, v_type, v_nullable
@@ -103,6 +162,9 @@ begin
      and c.column_name not in ('id', 'updated_at');
   if v_table is null then
     raise exception 'unknown setting %', p_key using errcode = '22023';
+  end if;
+  if not p_key = any (moderation.config_editable_keys()) then
+    raise exception 'setting % is locked', p_key using errcode = '22023';
   end if;
 
   -- The JSON type must match the column: jsonb_populate_record would turn 5 into '5'.
@@ -120,14 +182,6 @@ begin
       raise exception 'invalid value for %', p_key using errcode = '22023';
     end if;
   elsif v_json <> v_want or (v_type = 'text' and btrim(p_value #>> '{}') = '') then
-    raise exception 'invalid value for %', p_key using errcode = '22023';
-  end if;
-  -- The cost estimate's price list: model id → non-negative number.
-  if p_key = 'price_per_1k'
-     and (v_json <> 'object'
-          or exists (select 1 from jsonb_each(p_value) e
-                      where btrim(e.key) = ''
-                         or case when jsonb_typeof(e.value) = 'number' then (e.value)::numeric < 0 else true end)) then
     raise exception 'invalid value for %', p_key using errcode = '22023';
   end if;
 
@@ -178,8 +232,9 @@ declare
 begin
   perform staff.require('senior_admin');
   perform moderation.require_reason(p_reason);
+  -- The longest real window (Rosh Hashana into Shabbat) is about 3 days.
   if p_starts_at is null or p_ends_at is null or p_ends_at <= p_starts_at or p_ends_at <= now()
-     or length(p_label) > 100 then
+     or p_ends_at - p_starts_at > interval '4 days' or length(p_label) > 100 then
     raise exception 'invalid pause window' using errcode = '22023';
   end if;
   insert into moderation.sla_pauses (starts_at, ends_at, label)
@@ -287,6 +342,12 @@ begin
     raise exception 'the role is unchanged' using errcode = '22023';
   end if;
   update staff.members m set role = p_role where m.user_id = p_user_id;
+  -- A demotion frees the member's case takes, as deactivation does.
+  if p_role < v.role then
+    update moderation.conduct_cases x
+       set taken_by = null, taken_until = null, status = 'pending'
+     where x.taken_by = p_user_id and x.status <> 'resolved';
+  end if;
   perform moderation.audit(auth.uid(), 'senior_admin', 'staff.role', 'staff', p_user_id::text,
                            jsonb_build_object('old', v.role, 'new', p_role), btrim(p_reason));
 end;
@@ -340,14 +401,20 @@ $$;
 -- The handler verified the caller's JWT (senior admin at aal2); this re-checks
 -- the inviter is still an active senior admin, writes the member through
 -- staff_upsert_member (staff auth accounts only; an existing member is kept as
--- is), records invited_by on a new member and audits every invite, re-issues
--- included.
+-- is) and decides the link from the auth state the handler read:
+--   none     deactivated, or onboarding finished (a verified 2FA factor);
+--   recovery confirmed email but no verified factor (onboarding unfinished);
+--   invite   otherwise.
+-- An existing senior admin is refused: no console link for a senior account.
+-- Records invited_by on a new member and audits every invite with its link.
 create function moderation.staff_invite_member(
-  p_inviter uuid, p_user_id uuid, p_role staff.staff_role, p_display_name text
+  p_inviter uuid, p_user_id uuid, p_role staff.staff_role, p_display_name text,
+  p_confirmed boolean, p_onboarded boolean
 ) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_existing boolean;
   v staff.members;
+  v_link text;
 begin
   if not exists (select 1 from staff.members m
                   where m.user_id = p_inviter and m.active and m.role = 'senior_admin') then
@@ -357,26 +424,43 @@ begin
     raise exception 'invalid display name' using errcode = '22023';
   end if;
   v_existing := exists (select 1 from staff.members m where m.user_id = p_user_id);
+  if v_existing and (select m.role from staff.members m where m.user_id = p_user_id) = 'senior_admin' then
+    raise exception 'an existing senior admin account cannot be re-linked from the console'
+      using errcode = '55000';
+  end if;
   perform moderation.staff_upsert_member(p_user_id, p_role, btrim(p_display_name));
   if not v_existing then
     update staff.members m set invited_by = p_inviter where m.user_id = p_user_id;
   end if;
   select * into v from staff.members m where m.user_id = p_user_id;
+  v_link := case
+              when not v.active or p_onboarded then 'none'
+              when p_confirmed then 'recovery'
+              else 'invite'
+            end;
   perform moderation.audit(p_inviter, 'senior_admin', 'staff.invite', 'staff', p_user_id::text,
-                           jsonb_build_object('role', v.role, 'existing', v_existing), null);
-  return jsonb_build_object('role', v.role, 'active', v.active, 'existing', v_existing);
+                           jsonb_build_object('role', v.role, 'existing', v_existing, 'link', v_link), null);
+  return jsonb_build_object('role', v.role, 'active', v.active, 'existing', v_existing, 'link', v_link);
 end;
 $$;
 
 -- --- grants -----------------------------------------------------------------------------
 revoke all on function
   moderation.require_reason(text),
-  moderation.config_locked_keys(),
-  moderation.staff_invite_member(uuid, uuid, staff.staff_role, text),
+  moderation.config_editable_keys(),
+  moderation.model_id_valid(text),
+  moderation.ladder_valid(text[]),
+  moderation.price_list_valid(jsonb),
+  moderation.staff_invite_member(uuid, uuid, staff.staff_role, text, boolean, boolean),
   staff.assert_senior_remains(uuid),
   staff.lock_other_member(uuid)
   from public, anon, authenticated;
-grant execute on function moderation.staff_invite_member(uuid, uuid, staff.staff_role, text) to service_role;
+grant execute on function moderation.staff_invite_member(uuid, uuid, staff.staff_role, text, boolean, boolean)
+  to service_role;
+-- The validators back check constraints, which run with the writer's rights.
+grant execute on function
+  moderation.model_id_valid(text), moderation.ladder_valid(text[]), moderation.price_list_valid(jsonb)
+  to service_role;
 
 revoke all on function
   console.config_get(),

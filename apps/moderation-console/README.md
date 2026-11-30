@@ -126,13 +126,19 @@ SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... \
 
 ## Settings (8b)
 
-- Every column of `moderation.pipeline_config` and `moderation.moderation_config`
-  is a setting (`console.config_get`). A senior admin saves with a reason
-  (`console.config_set`, one key per call, audit-logged old → new); the column
-  type and the table's check constraints are the validation.
-- Region blur is locked (not editable here). `price_per_1k` (the cost
-  estimate's price list) must be an object of model id → non-negative number;
-  its card on the classification tab is not in the lab.
+- `console.config_get` returns both config tables; the keys in
+  `moderation.config_editable_keys()` are editable, and everything else (region
+  blur included) is locked until added there. A senior admin saves with a
+  reason (`console.config_set`, one key per call, audit-logged old → new).
+- The column types and the tables' check constraints are the validation, so
+  direct writes obey them too:
+  - audit retention ≥ 730 days and removed-media hold ≥ 90 days (raise only);
+  - claim and case locks ≤ 240 minutes; SLA windows ≤ 10080 minutes (7 days);
+  - the ladder: 1–6 known steps, never stepping down;
+  - model ids (and `price_per_1k` keys) match `^[a-z0-9][a-z0-9.-]{0,63}$`;
+  - `price_per_1k` values are non-negative numbers. Its card on the
+    classification tab is not in the lab.
+- An SLA pause window lasts at most 4 days.
 - Settings apply to new work only: SLA deadlines are set once, at creation.
 - The SLA tab also lists the Shabbat / Yom Tov pause windows; senior admins add
   and remove them with a reason. This list is not in the locked lab.

@@ -35,9 +35,13 @@ export interface StaffLinkRequest {
   invitedBy?: string;
 }
 
-/** `not_eligible`: the email belongs to an app account. `forbidden`: the inviter is no longer an active senior admin. */
+/**
+ * `not_eligible`: the email belongs to an app account. `forbidden`: the inviter
+ * is no longer an active senior admin. `senior_account`: the email is an
+ * existing senior admin, who is never re-linked from the console.
+ */
 export class StaffInviteError extends Error {
-  constructor(readonly code: "not_eligible" | "forbidden") {
+  constructor(readonly code: "not_eligible" | "forbidden" | "senior_account") {
     super(code);
   }
 }
@@ -51,6 +55,18 @@ export async function issueStaffLink(supabase: SupabaseClient, req: StaffLinkReq
     user = data.user;
   }
 
+  // Opening the invite confirms the email, so "confirmed" alone does not mean onboarded:
+  // without a verified TOTP factor the password may never have been set.
+  const confirmed = Boolean(user.email_confirmed_at);
+  let onboarded = false;
+  if (confirmed) {
+    const { data: factors, error: factorsError } = await admin.mfa.listFactors({ userId: user.id });
+    if (factorsError) throw new Error(`listing MFA factors: ${factorsError.message}`);
+    onboarded = factors.factors.some((f) => f.status === "verified");
+  }
+
+  // The console path: SQL decides the link (and refuses an existing senior admin) and audits it.
+  // The bootstrap path (no inviter) decides here, so a first senior admin can finish onboarding.
   const moderation = supabase.schema("moderation");
   const { data, error } = req.invitedBy
     ? await moderation.rpc("staff_invite_member", {
@@ -58,25 +74,22 @@ export async function issueStaffLink(supabase: SupabaseClient, req: StaffLinkReq
         p_user_id: user.id,
         p_role: req.role,
         p_display_name: req.displayName,
+        p_confirmed: confirmed,
+        p_onboarded: onboarded,
       })
     : await moderation.rpc("staff_upsert_member", { p_user_id: user.id, p_role: req.role, p_display_name: req.displayName });
   if (error) {
     if (error.code === "22023") throw new StaffInviteError("not_eligible");
     if (error.code === "42501") throw new StaffInviteError("forbidden");
+    if (error.code === "55000") throw new StaffInviteError("senior_account");
     throw new Error(`writing staff.members: ${error.message}`);
   }
-  const member = req.invitedBy ? (data as { role: StaffRole; active: boolean }) : { role: data as StaffRole, active: true };
-  if (!member.active) return { status: "inactive", role: member.role };
+  const member: { role: StaffRole; active: boolean; link: "invite" | "recovery" | "none" } = req.invitedBy
+    ? (data as { role: StaffRole; active: boolean; link: "invite" | "recovery" | "none" })
+    : { role: data as StaffRole, active: true, link: onboarded ? "none" : confirmed ? "recovery" : "invite" };
+  if (member.link === "none") return { status: member.active ? "active" : "inactive", role: member.role };
 
-  // Opening the invite confirms the email, so "confirmed" alone does not mean onboarded:
-  // without a verified TOTP factor the password may never have been set.
-  let type: "invite" | "recovery" = "invite";
-  if (user.email_confirmed_at) {
-    const { data: factors, error: factorsError } = await admin.mfa.listFactors({ userId: user.id });
-    if (factorsError) throw new Error(`listing MFA factors: ${factorsError.message}`);
-    if (factors.factors.some((f) => f.status === "verified")) return { status: "active", role: member.role };
-    type = "recovery";
-  }
+  const type = member.link;
   const { data: link, error: linkError } = await admin.generateLink({
     type,
     email: req.email,
@@ -183,7 +196,7 @@ export function createStaffInviteHandler(options: {
       return reply(link, 200);
     } catch (error) {
       if (error instanceof StaffInviteError) {
-        return error.code === "forbidden" ? reply({ error: "forbidden" }, 403) : reply({ error: "not_eligible" }, 409);
+        return error.code === "forbidden" ? reply({ error: "forbidden" }, 403) : reply({ error: error.code }, 409);
       }
       // The message can name the email or the project; it stays out of the response and the log.
       console.error("[moderation-pipeline] staff invite failed");
