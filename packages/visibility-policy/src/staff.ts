@@ -198,12 +198,16 @@ export function ladderProposal(activeStrikes: number, ladder: readonly PenaltyTy
 /** One user's abuse-signal numbers over the window (plan §4.3, fork 21). */
 export interface AbuseSignals {
   reportsFiled: number;
+  /** Filed reports with a decision (dismissed or upheld). */
+  reportsDecided: number;
   /** Dismissed / decided reports; null while none is decided. */
   dismissedRatio: number | null;
   messageRequestsSent: number;
 }
 export interface AbuseThresholds {
   reportsFiledMin: number;
+  /** The ratio counts only from this many decided reports. */
+  decidedMin: number;
   dismissedRatioMin: number;
   /** null: off (message requests go live with Phase 7). */
   messageRequestsMin: number | null;
@@ -215,7 +219,11 @@ export interface AbuseThresholds {
  * requests (09 §3.6). It only flags; nothing happens to the user.
  */
 export function abuseSignalsCross(s: AbuseSignals, t: AbuseThresholds): boolean {
-  const reports = s.reportsFiled >= t.reportsFiledMin && s.dismissedRatio !== null && s.dismissedRatio >= t.dismissedRatioMin;
+  const reports =
+    s.reportsFiled >= t.reportsFiledMin &&
+    s.reportsDecided >= t.decidedMin &&
+    s.dismissedRatio !== null &&
+    s.dismissedRatio >= t.dismissedRatioMin;
   const requests = t.messageRequestsMin !== null && s.messageRequestsSent >= t.messageRequestsMin;
   return reports || requests;
 }

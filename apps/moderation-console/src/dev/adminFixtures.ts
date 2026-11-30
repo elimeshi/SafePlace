@@ -50,7 +50,7 @@ const PATTERN: AbusePattern = {
   message_requests_sent: 0,
   window_days: 30,
   since: ago(30 * 1440),
-  thresholds: { reports_filed_min: 10, dismissed_ratio_min: 0.8, message_requests_min: null },
+  thresholds: { reports_filed_min: 10, decided_min: 5, dismissed_ratio_min: 0.8, message_requests_min: null },
 };
 const PATTERN_REPORTS: PatternReport[] = (
   [

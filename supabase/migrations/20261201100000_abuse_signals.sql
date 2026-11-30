@@ -21,8 +21,9 @@
 --   - reports filed and their outcomes (moderation.report_outcome): a report
 --     case's resolution, or, for a contains_women report on media (no case,
 --     fork 14), the reviewed media: sex level 0 is dismissed. Crossing:
---     filed >= abuse_reports_filed_min and dismissed / decided >=
---     abuse_dismissed_ratio_min (mirror of abuseSignalsCross).
+--     filed >= abuse_reports_filed_min, decided >= abuse_decided_min and
+--     dismissed / decided >= abuse_dismissed_ratio_min (mirror of
+--     abuseSignalsCross).
 --   - message requests sent (09 §3.6): wired, off while
 --     abuse_message_requests_min is null (Phase 7 turns it on).
 --   - users reported and the most reports on one user: shown, never a
@@ -42,6 +43,8 @@ alter table moderation.moderation_config
   add column abuse_reports_filed_min integer not null default 10 check (abuse_reports_filed_min > 0),
   add column abuse_dismissed_ratio_min numeric(3, 2) not null default 0.80
     check (abuse_dismissed_ratio_min > 0 and abuse_dismissed_ratio_min <= 1),
+  -- The ratio counts only once this many filed reports are decided (lead call).
+  add column abuse_decided_min integer not null default 5 check (abuse_decided_min > 0),
   -- null: off until Phase 7 ships message requests.
   add column abuse_message_requests_min integer check (abuse_message_requests_min > 0);
 
@@ -129,10 +132,12 @@ create function moderation.user_abuse_signals(u uuid, since timestamptz)
 $$;
 
 -- Mirror of abuseSignalsCross (visibility-policy). t: {reports_filed_min,
--- dismissed_ratio_min, message_requests_min | null}.
+-- decided_min, dismissed_ratio_min, message_requests_min | null}; decided =
+-- reports_dismissed + reports_upheld.
 create function moderation.abuse_signals_cross(s jsonb, t jsonb)
   returns boolean language sql immutable set search_path = '' as $$
   select coalesce((s ->> 'reports_filed')::int >= (t ->> 'reports_filed_min')::int
+                  and (s ->> 'reports_dismissed')::int + (s ->> 'reports_upheld')::int >= (t ->> 'decided_min')::int
                   and (s ->> 'dismissed_ratio')::numeric >= (t ->> 'dismissed_ratio_min')::numeric, false)
       or coalesce((s ->> 'message_requests_sent')::int >= (t ->> 'message_requests_min')::int, false);
 $$;
@@ -147,6 +152,7 @@ declare
   v_from timestamptz := now() - make_interval(days => cfg.abuse_window_days);
   v_t jsonb := jsonb_build_object(
     'reports_filed_min', cfg.abuse_reports_filed_min,
+    'decided_min', cfg.abuse_decided_min,
     'dismissed_ratio_min', cfg.abuse_dismissed_ratio_min,
     'message_requests_min', cfg.abuse_message_requests_min);
   v_users integer := 0;

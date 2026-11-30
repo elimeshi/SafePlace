@@ -222,7 +222,7 @@ describe("pattern case decisions", () => {
   const pattern = {
     reports_filed: 12, reports_dismissed: 11, reports_upheld: 1, dismissed_ratio: 0.92, users_reported: 1, top_user_reports: 12,
     message_requests_sent: 0, window_days: 30, since: new Date().toISOString(),
-    thresholds: { reports_filed_min: 10, dismissed_ratio_min: 0.8, message_requests_min: null },
+    thresholds: { reports_filed_min: 10, decided_min: 5, dismissed_ratio_min: 0.8, message_requests_min: null },
   };
   const patternCase = (proposal: "warning" | "suspension_24h") =>
     adminCase({

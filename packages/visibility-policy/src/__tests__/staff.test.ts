@@ -243,15 +243,16 @@ describe("slaState", () => {
 });
 
 describe("abuseSignalsCross", () => {
-  const t = { reportsFiledMin: 10, dismissedRatioMin: 0.8, messageRequestsMin: null };
+  const t = { reportsFiledMin: 10, decidedMin: 5, dismissedRatioMin: 0.8, messageRequestsMin: null };
   it.each([
-    ["lab sample: 23 filed, 91% dismissed", { reportsFiled: 23, dismissedRatio: 0.91, messageRequestsSent: 0 }, t, true],
-    ["both at the threshold", { reportsFiled: 10, dismissedRatio: 0.8, messageRequestsSent: 0 }, t, true],
-    ["one report short", { reportsFiled: 9, dismissedRatio: 1, messageRequestsSent: 0 }, t, false],
-    ["mostly upheld", { reportsFiled: 30, dismissedRatio: 0.79, messageRequestsSent: 0 }, t, false],
-    ["nothing decided yet", { reportsFiled: 30, dismissedRatio: null, messageRequestsSent: 0 }, t, false],
-    ["message requests while off", { reportsFiled: 0, dismissedRatio: null, messageRequestsSent: 999 }, t, false],
-    ["message requests once on", { reportsFiled: 0, dismissedRatio: null, messageRequestsSent: 50 }, { ...t, messageRequestsMin: 50 }, true],
+    ["lab sample: 23 filed, 91% dismissed", { reportsFiled: 23, reportsDecided: 23, dismissedRatio: 0.91, messageRequestsSent: 0 }, t, true],
+    ["every threshold met exactly", { reportsFiled: 10, reportsDecided: 5, dismissedRatio: 0.8, messageRequestsSent: 0 }, t, true],
+    ["one report short", { reportsFiled: 9, reportsDecided: 9, dismissedRatio: 1, messageRequestsSent: 0 }, t, false],
+    ["10 filed, 1 dismissed, 9 pending", { reportsFiled: 10, reportsDecided: 1, dismissedRatio: 1, messageRequestsSent: 0 }, t, false],
+    ["mostly upheld", { reportsFiled: 30, reportsDecided: 30, dismissedRatio: 0.79, messageRequestsSent: 0 }, t, false],
+    ["nothing decided yet", { reportsFiled: 30, reportsDecided: 0, dismissedRatio: null, messageRequestsSent: 0 }, t, false],
+    ["message requests while off", { reportsFiled: 0, reportsDecided: 0, dismissedRatio: null, messageRequestsSent: 999 }, t, false],
+    ["message requests once on", { reportsFiled: 0, reportsDecided: 0, dismissedRatio: null, messageRequestsSent: 50 }, { ...t, messageRequestsMin: 50 }, true],
   ])("%s", (_n, s, th, expected) => {
     expect(abuseSignalsCross(s, th)).toBe(expected);
   });

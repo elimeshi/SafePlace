@@ -923,7 +923,7 @@ function PatternView({ p, reports }: { p: AbusePattern; reports: PatternReport[]
         {tile(
           c.pattern.dismissed,
           ratio === null ? "—" : `${ratio}%`,
-          p.dismissed_ratio !== null && p.dismissed_ratio >= t.dismissed_ratio_min,
+          p.dismissed_ratio !== null && p.dismissed_ratio >= t.dismissed_ratio_min && p.reports_dismissed + p.reports_upheld >= t.decided_min,
           c.pattern.threshold(`${pct(t.dismissed_ratio_min)}%`)
         )}
         {tile(c.pattern.users, p.users_reported, false, p.top_user_reports ? c.pattern.topUser(p.top_user_reports) : undefined)}

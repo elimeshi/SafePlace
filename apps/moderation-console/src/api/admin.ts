@@ -184,7 +184,12 @@ export type AbusePattern = {
   message_requests_sent: number;
   window_days: number;
   since: string;
-  thresholds: { reports_filed_min: number; dismissed_ratio_min: number; message_requests_min: number | null };
+  thresholds: {
+    reports_filed_min: number;
+    decided_min: number;
+    dismissed_ratio_min: number;
+    message_requests_min: number | null;
+  };
 };
 export type ReportOutcome = "pending" | "dismissed" | "dismissed_no_women" | "upheld" | "upheld_removed" | "unknown";
 export interface PatternReport {

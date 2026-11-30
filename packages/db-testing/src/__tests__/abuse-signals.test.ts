@@ -53,20 +53,21 @@ afterAll(async () => {
 
 describe("moderation.abuse_signals_cross mirrors abuseSignalsCross", () => {
   it.each([
-    [23, 0.91, 0, null, true],
-    [10, 0.8, 0, null, true],
-    [9, 1, 0, null, false],
-    [30, 0.79, 0, null, false],
-    [30, null, 0, null, false],
-    [0, null, 999, null, false],
-    [0, null, 50, 50, true],
-  ])("filed %i, ratio %s, requests %i (min %s)", async (filed, ratio, requests, reqMin, expected) => {
-    const t = { reportsFiledMin: 10, dismissedRatioMin: 0.8, messageRequestsMin: reqMin };
+    [23, 23, 0.91, 0, null, true],
+    [10, 5, 0.8, 0, null, true],
+    [9, 9, 1, 0, null, false],
+    [10, 1, 1, 0, null, false], // 1 dismissed, 9 pending
+    [30, 30, 0.79, 0, null, false],
+    [30, 0, null, 0, null, false],
+    [0, 0, null, 999, null, false],
+    [0, 0, null, 50, 50, true],
+  ])("filed %i, decided %i, ratio %s, requests %i (min %s)", async (filed, decided, ratio, requests, reqMin, expected) => {
+    const t = { reportsFiledMin: 10, decidedMin: 5, dismissedRatioMin: 0.8, messageRequestsMin: reqMin };
     const [r] = await raw<{ x: boolean }>(`select moderation.abuse_signals_cross($1, $2) as x`, [
-      { reports_filed: filed, dismissed_ratio: ratio, message_requests_sent: requests },
-      { reports_filed_min: 10, dismissed_ratio_min: 0.8, message_requests_min: reqMin },
+      { reports_filed: filed, reports_dismissed: decided, reports_upheld: 0, dismissed_ratio: ratio, message_requests_sent: requests },
+      { reports_filed_min: 10, decided_min: 5, dismissed_ratio_min: 0.8, message_requests_min: reqMin },
     ]);
-    expect(r!.x).toBe(abuseSignalsCross({ reportsFiled: filed, dismissedRatio: ratio, messageRequestsSent: requests }, t));
+    expect(r!.x).toBe(abuseSignalsCross({ reportsFiled: filed, reportsDecided: decided, dismissedRatio: ratio, messageRequestsSent: requests }, t));
     expect(r!.x).toBe(expected);
   });
 });
@@ -77,6 +78,7 @@ describe("run_abuse_signals", () => {
     ["9 filed, all dismissed", 9, 0, 0, 0],
     ["7 of 10 decided dismissed, 2 pending", 7, 3, 2, 0],
     ["nothing decided", 0, 0, 12, 0],
+    ["10 filed, 1 dismissed, 9 pending", 1, 0, 9, 0],
   ])("%s -> %i pattern case(s)", async (_n, dismissed, upheld, pending, cases) => {
     const [u, target] = [await user(), await user()];
     await file(u, target, dismissed, "dismissed");
@@ -108,7 +110,7 @@ describe("run_abuse_signals", () => {
       pattern: {
         reports_filed: 10, reports_dismissed: 10, reports_upheld: 0, dismissed_ratio: 1, users_reported: 1,
         top_user_reports: 10, message_requests_sent: 0, window_days: 30,
-        thresholds: { reports_filed_min: 10, dismissed_ratio_min: 0.8, message_requests_min: null },
+        thresholds: { reports_filed_min: 10, decided_min: 5, dismissed_ratio_min: 0.8, message_requests_min: null },
       },
     });
     expect(await raw(`select signals from moderation.abuse_signals where user_id = $1`, [u])).toHaveLength(1);
