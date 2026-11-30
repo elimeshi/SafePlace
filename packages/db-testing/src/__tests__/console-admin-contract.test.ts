@@ -101,7 +101,7 @@ const CASE_KEYS = keys<AdminCase>({
   id: true, kind: true, lane: true, status: true, created_at: true, sla_due_at: true, resolved_at: true,
   resolution: true, taken: true, taken_by_me: true, taken_until: true, subject_user_id: true, subject: true,
   target_kind: true, content: true, text: true, media: true, media_waiting: true, report: true, reporter: true,
-  prohibited: true, appeal: true, pattern: true, pattern_reports: true, sibling_reports: true, ladder: true, notes: true,
+  prohibited: true, appeal: true, pattern: true, pattern_reports: true, pattern_false_reporting: true, sibling_reports: true, ladder: true, notes: true,
 });
 const PATTERN_KEYS = keys<AbusePattern>({
   reports_filed: true, reports_dismissed: true, reports_upheld: true, dismissed_ratio: true, users_reported: true,

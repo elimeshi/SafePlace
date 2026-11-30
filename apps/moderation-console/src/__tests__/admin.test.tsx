@@ -126,6 +126,7 @@ const adminCase = (over: Partial<AdminCase>): AdminCase => ({
   prohibited: null,
   pattern: null,
   pattern_reports: null,
+  pattern_false_reporting: null,
   sibling_reports: [],
   ladder: null,
   notes: [],
@@ -235,10 +236,10 @@ describe("pattern case decisions", () => {
       },
       pattern,
       pattern_reports: [{ created_at: new Date().toISOString(), category: "spam", target_name: "Avi", outcome: "dismissed_no_women" }],
+      pattern_false_reporting: { open_cases: 0, active_strikes: proposal === "warning" ? 0 : 1 },
     });
   it.each([
     [c.decide.dismiss, { type: "dismiss" }],
-    [c.pattern.warn, { type: "ladder", rule_key: "false_reporting", penalty: "warning" }],
     [c.pattern.falseCase, { type: "false_report" }],
   ])("%s sends %j", async (label, payload) => {
     const decide = vi.fn(async () => ({ resolution: "dismissed" }));
@@ -248,12 +249,15 @@ describe("pattern case decisions", () => {
     await waitFor(() => expect(decide).toHaveBeenCalledWith("c1", payload));
   });
 
-  it("warn above the first step opens the penalty dialog on false_reporting", async () => {
-    const decide = vi.fn();
-    renderCase("admin", fakeAdmin({ get: async () => patternCase("suspension_24h"), decide }));
+  it.each(["warning", "suspension_24h"] as const)("warn opens the penalty dialog on false_reporting only (proposal %s)", async (proposal) => {
+    const decide = vi.fn(async () => ({ resolution: "penalized" }));
+    renderCase("admin", fakeAdmin({ get: async () => patternCase(proposal), decide }));
     fireEvent.click(await screen.findByRole("button", { name: c.pattern.warn }));
-    expect((screen.getByRole("radio", { name: c.rules.false_reporting }) as HTMLInputElement).checked).toBe(true);
-    expect(button(c.penaltyDialog.apply(c.penalties.suspension_24h))).toBeTruthy();
     expect(decide).not.toHaveBeenCalled();
+    expect((screen.getByRole("radio", { name: c.rules.false_reporting }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByRole("radio", { name: c.rules.harassment })).toBeNull();
+    expect(screen.queryByRole("radio", { name: c.rules.physical_threat })).toBeNull();
+    fireEvent.click(button(c.penaltyDialog.apply(c.penalties[proposal])));
+    await waitFor(() => expect(decide).toHaveBeenCalledWith("c1", expect.objectContaining({ type: "ladder", rule_key: "false_reporting" })));
   });
 });

@@ -488,6 +488,8 @@ export const adminCopy = {
     outcomes: {
       dismissed: "נדחה",
       dismissed_no_women: "נדחה · התמונה ללא נשים",
+      /** Not in the lab. */
+      false_report: "דיווח כוזב",
       upheld_removed: "אושר · הוסר",
       /** Not in the lab. */
       upheld: "אושר",

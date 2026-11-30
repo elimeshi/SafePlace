@@ -258,6 +258,7 @@ function CasePage({ id }: { id: string }) {
         busy={busy}
         error={error}
         initialRule={initialRule}
+        only={k.kind === "abuse_pattern" ? "false_reporting" : undefined}
         target={{
           name,
           activeStrikes: k.subject.active_strikes,
@@ -550,12 +551,9 @@ function CasePage({ id }: { id: string }) {
       </>
     );
   } else if (k.kind === "abuse_pattern" && k.pattern) {
-    // Lab aCasePattern (fork 21). Warn is a false_reporting ladder offense: the
-    // warning step at once when it is the proposal, else the penalty dialog (lower needs a reason).
-    const warn = () =>
-      k.subject?.ladder_proposal === "warning"
-        ? void decide({ type: "ladder", rule_key: "false_reporting", penalty: "warning" })
-        : setDialog("penalty");
+    // Lab aCasePattern (fork 21). Warn is a false_reporting ladder offense, always through
+    // the penalty dialog: the proposal preselected, lower with a reason, a ban with the typed name.
+    const fr = k.pattern_false_reporting;
     main = (
       <>
         <PatternView p={k.pattern as AbusePattern} reports={k.pattern_reports ?? []} />
@@ -563,7 +561,7 @@ function CasePage({ id }: { id: string }) {
           <Button icon="check" disabled={!canAct} onClick={() => void decide({ type: "dismiss" })}>
             {c.decide.dismiss}
           </Button>
-          <Button icon="alert" disabled={!canAct || !k.subject} onClick={warn}>
+          <Button icon="alert" disabled={!canAct || !k.subject} onClick={() => setDialog("penalty")}>
             {c.pattern.warn}
           </Button>
           <span className="sp" />
@@ -573,7 +571,21 @@ function CasePage({ id }: { id: string }) {
         </div>
       </>
     );
-    side = subjectCard;
+    side = (
+      <>
+        {subjectCard}
+        {fr && (
+          <Card icon="flag" title={c.rules.false_reporting}>
+            <dl className="c-kv">
+              <dt>{c.user.openCases}</dt>
+              <dd>{fr.open_cases}</dd>
+              <dt>{c.case.activeStrikes}</dt>
+              <dd>{fr.active_strikes}</dd>
+            </dl>
+          </Card>
+        )}
+      </>
+    );
   } else {
     main = (
       <>

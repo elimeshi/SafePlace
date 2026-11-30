@@ -163,6 +163,8 @@ export interface AdminCase {
   sibling_reports: { id: string; category: string; created_at: string }[];
   /** abuse_pattern only: the subject's last 10 reports filed, newest first. */
   pattern_reports: PatternReport[] | null;
+  /** abuse_pattern only: the subject's open false-reporting cases and active false_reporting strikes. */
+  pattern_false_reporting: { open_cases: number; active_strikes: number } | null;
   /** moderation_config.ladder; DEFAULT_LADDER only when absent. */
   ladder: LadderStep[] | null;
   notes: { by_name: string | null; at: string; text: string }[];
@@ -191,11 +193,11 @@ export type AbusePattern = {
     message_requests_min: number | null;
   };
 };
-export type ReportOutcome = "pending" | "dismissed" | "dismissed_no_women" | "upheld" | "upheld_removed" | "unknown";
+export type ReportOutcome = "pending" | "dismissed" | "dismissed_no_women" | "false_report" | "upheld" | "upheld_removed" | "unknown";
 export interface PatternReport {
   created_at: string;
   category: string;
-  /** The reported user; null when the content is gone. */
+  /** The reported user; null while undecided or when the content is gone. */
   target_name: string | null;
   outcome: ReportOutcome;
 }

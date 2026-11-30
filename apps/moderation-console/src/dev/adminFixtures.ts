@@ -151,6 +151,7 @@ const base = (id: string, over: Partial<AdminCase>): AdminCase => ({
   appeal: null,
   pattern: null,
   pattern_reports: null,
+  pattern_false_reporting: null,
   sibling_reports: [
     { id: "C-2039", category: "harassment", created_at: ago(180) },
     { id: "C-2033", category: "other", created_at: at(1, 18, 20) },
@@ -264,6 +265,7 @@ function caseFor(name: string): AdminCase {
         sibling_reports: [],
         pattern: PATTERN,
         pattern_reports: PATTERN_REPORTS,
+        pattern_false_reporting: { open_cases: 0, active_strikes: 0 },
       });
     case "aBanConfirm":
       return base("C-2044", { subject: subject("יעקב פרידמן", 3, "permanent_ban") });

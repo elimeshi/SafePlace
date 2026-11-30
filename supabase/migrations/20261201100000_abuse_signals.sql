@@ -15,15 +15,16 @@
 -- dismisses the case, warns through the ladder, or opens a false-reporting
 -- case (case_decide).
 --
--- Signals, over the last abuse_window_days, counted from the end of the
--- user's last resolved pattern case so a decided pattern is not re-flagged
--- nightly on the same reports:
+-- Signals, over the last abuse_window_days, counted from the opening of the
+-- user's last resolved pattern case, so a decided pattern is not re-flagged
+-- nightly on the reports it showed, while reports filed during it still count:
 --   - reports filed and their outcomes (moderation.report_outcome): a report
 --     case's resolution, or, for a contains_women report on media (no case,
---     fork 14), the reviewed media: sex level 0 is dismissed. Crossing:
+--     fork 14), the reviewed media: sex level 0 is dismissed. A report
+--     decided as a false report counts as dismissed. Crossing:
 --     filed >= abuse_reports_filed_min, decided >= abuse_decided_min and
---     dismissed / decided >= abuse_dismissed_ratio_min (mirror of
---     abuseSignalsCross).
+--     dismissed / decided >= abuse_dismissed_ratio_min, the ratio unrounded
+--     (mirror of abuseSignalsCross; rounding is for display only).
 --   - message requests sent (09 §3.6): wired, off while
 --     abuse_message_requests_min is null (Phase 7 turns it on).
 --   - users reported and the most reports on one user: shown, never a
@@ -31,9 +32,15 @@
 --     threshold on reports about a person).
 --
 -- cases_list gains `pattern` (abuse_pattern rows only, numbers); case_get
--- gains `pattern_reports` (the subject's last 10 reports filed: date, whom,
--- category, outcome). case_decide takes dismiss, ladder or false_report on a
--- pattern case. Each changed console function is restated whole.
+-- gains `pattern_reports` (the subject's last 10 reports filed inside the
+-- pattern's window [since, case opened]: date, whom (not while undecided), category, outcome) and
+-- `pattern_false_reporting` (the subject's open false-reporting cases and
+-- active false_reporting strikes). case_decide takes dismiss, a
+-- false_reporting ladder step or false_report on a pattern case. Each changed
+-- console function is restated whole.
+--
+-- Report dates are the server's: a client cannot backdate or future-date a
+-- report (or set its status) to slip out of, or keep re-entering, the window.
 -- ============================================================================
 
 -- --- thresholds ----------------------------------------------------------------
@@ -62,8 +69,24 @@ grant select, insert, update, delete on moderation.abuse_signals to service_role
 create unique index uq_cases_open_pattern on moderation.conduct_cases (subject_user_id)
   where kind = 'abuse_pattern' and status <> 'resolved';
 
+-- --- server-set report fields ---------------------------------------------------------
+-- current_user is the caller's role here (not SECURITY DEFINER); service and
+-- definer code keep what they set. Clients have no UPDATE on reports.
+create function public.reports_server_fields()
+  returns trigger language plpgsql set search_path = '' as $$
+begin
+  if current_user in ('authenticated', 'anon') then
+    new.created_at := now();
+    new.status := 'pending_review';
+  end if;
+  return new;
+end;
+$$;
+create trigger reports_server_fields before insert on public.reports
+  for each row execute function public.reports_server_fields();
+
 -- --- helpers -------------------------------------------------------------------------
--- One report's outcome: pending | dismissed | dismissed_no_women | upheld |
+-- One report's outcome: pending | dismissed | dismissed_no_women | false_report | upheld |
 -- upheld_removed | unknown (its case and tasks are gone). A report case
 -- decides it; a contains_women report on media has only review tasks, made in
 -- the report's own transaction (same reporter, created_at and target).
@@ -72,7 +95,8 @@ create function moderation.report_outcome(r public.reports)
   select coalesce(
     (select case
               when c.status <> 'resolved' then 'pending'
-              when c.resolution in ('dismissed', 'false_report') then 'dismissed'
+              when c.resolution = 'dismissed' then 'dismissed'
+              when c.resolution = 'false_report' then 'false_report'
               when c.resolution = 'content_removed'
                    or exists (select 1 from public.moderation_actions a
                                where a.case_id = c.id and (a.content_ref ->> 'removed')::boolean) then 'upheld_removed'
@@ -113,7 +137,7 @@ create function moderation.user_abuse_signals(u uuid, since timestamptz)
       from public.reports x where x.reporter_id = u and x.created_at >= since
   ), n as (
     select count(*)::int as filed,
-           count(*) filter (where outcome like 'dismissed%')::int as dismissed,
+           count(*) filter (where outcome like 'dismissed%' or outcome = 'false_report')::int as dismissed,
            count(*) filter (where outcome like 'upheld%')::int as upheld,
            count(distinct target)::int as users
       from r
@@ -122,7 +146,7 @@ create function moderation.user_abuse_signals(u uuid, since timestamptz)
     'reports_filed', n.filed,
     'reports_dismissed', n.dismissed,
     'reports_upheld', n.upheld,
-    'dismissed_ratio', round(n.dismissed::numeric / nullif(n.dismissed + n.upheld, 0), 2),
+    'dismissed_ratio', n.dismissed::numeric / nullif(n.dismissed + n.upheld, 0),
     'users_reported', n.users,
     'top_user_reports', coalesce((select max(t.k) from (select count(*)::int as k from r where r.target is not null
                                                          group by r.target) t), 0),
@@ -168,7 +192,7 @@ begin
     union
     select m.sender_id from public.message_requests m where m.created_at >= v_from
   loop
-    v_since := greatest(v_from, (select max(c.resolved_at) from moderation.conduct_cases c
+    v_since := greatest(v_from, (select max(c.created_at) from moderation.conduct_cases c
                                   where c.subject_user_id = u and c.kind = 'abuse_pattern' and c.status = 'resolved'));
     v_s := moderation.user_abuse_signals(u, v_since)
            || jsonb_build_object('window_days', cfg.abuse_window_days, 'since', v_since);
@@ -343,12 +367,24 @@ begin
     'pattern', c.pattern,
     'pattern_reports', case when c.kind = 'abuse_pattern' then coalesce((
       select jsonb_agg(jsonb_build_object('created_at', r.created_at, 'category', r.category,
-                                          'target_name', (select t.display_name from public.profiles t
-                                                           where t.id = moderation.report_target_user(r)),
-                                          'outcome', moderation.report_outcome(r))
+                                          'target_name', case when r.outcome <> 'pending' then
+                                            (select t.display_name from public.profiles t
+                                              where t.id = moderation.report_target_user(r.x)) end,
+                                          'outcome', r.outcome)
                        order by r.created_at desc)
-        from (select x.* from public.reports x where x.reporter_id = c.subject_user_id
+        from (select x.created_at, x.category, x, moderation.report_outcome(x) as outcome
+                from public.reports x
+               where x.reporter_id = c.subject_user_id
+                 and x.created_at >= coalesce((c.pattern ->> 'since')::timestamptz, '-infinity')
+                 and x.created_at <= c.created_at
                order by x.created_at desc limit 10) r), '[]'::jsonb) end,
+    'pattern_false_reporting', case when c.kind = 'abuse_pattern' then jsonb_build_object(
+      'open_cases', (select count(*)::int from moderation.conduct_cases o
+                      where o.subject_user_id = c.subject_user_id and o.kind = 'report'
+                        and o.report_category = 'false_reporting' and o.status <> 'resolved'),
+      'active_strikes', (select count(*)::int from public.moderation_actions a
+                          where a.target_user_id = c.subject_user_id and a.rule_key = 'false_reporting'
+                            and a.strike_expires_at > now() and a.appeal_status <> 'overturned')) end,
     'sibling_reports', coalesce((
       select jsonb_agg(jsonb_build_object('id', o.id, 'category', o.report_category, 'created_at', o.created_at)
                        order by o.created_at)
@@ -372,8 +408,8 @@ $$;
 -- counts_as_strike?, authority?: {agency, reported_on, reference, note?},
 -- also_resolve?: uuid[], media_ids?: uuid[], urgent?: bool}. See §3.4 and the
 -- signature list in the Task 8 report.
--- A pattern case (fork 21) takes dismiss, ladder (the warning; a step below
--- the proposal needs a reason as everywhere) or false_report, which opens a
+-- A pattern case (fork 21) takes dismiss, a ladder step under false_reporting
+-- (the proposal; lower needs a reason, a ban the typed name, as everywhere) or false_report, which opens a
 -- false_reporting report case against the pattern's subject. The subject is
 -- already named on a pattern case, so no reveal is logged for it.
 create or replace function console.case_decide(p_case_id uuid, p_decision jsonb)
@@ -412,8 +448,9 @@ begin
   if c.kind = 'penalty_appeal' then
     raise exception 'a penalty appeal is decided with appeal_decide' using errcode = '22023';
   end if;
-  if c.kind = 'abuse_pattern' and v_type not in ('dismiss', 'ladder', 'false_report') then
-    raise exception 'a pattern case takes dismiss, ladder or false_report' using errcode = '22023';
+  if c.kind = 'abuse_pattern' and (v_type not in ('dismiss', 'ladder', 'false_report')
+                                   or (v_type = 'ladder' and (p_decision ->> 'rule_key') is distinct from 'false_reporting')) then
+    raise exception 'a pattern case takes dismiss, a false_reporting ladder step or false_report' using errcode = '22023';
   end if;
 
   -- Sibling reports (§10 q1): open reports on the same target, chosen by the admin.
@@ -581,6 +618,7 @@ end;
 $$;
 
 -- --- grants ----------------------------------------------------------------------------------
+revoke all on function public.reports_server_fields() from public, anon, authenticated;
 revoke all on function
   moderation.report_outcome(public.reports),
   moderation.report_target_user(public.reports),

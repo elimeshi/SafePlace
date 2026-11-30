@@ -57,6 +57,7 @@ describe("moderation.abuse_signals_cross mirrors abuseSignalsCross", () => {
     [10, 5, 0.8, 0, null, true],
     [9, 9, 1, 0, null, false],
     [10, 1, 1, 0, null, false], // 1 dismissed, 9 pending
+    [49, 49, 39 / 49, 0, null, false], // 0.7959…: compared unrounded
     [30, 30, 0.79, 0, null, false],
     [30, 0, null, 0, null, false],
     [0, 0, null, 999, null, false],
@@ -79,7 +80,8 @@ describe("run_abuse_signals", () => {
     ["7 of 10 decided dismissed, 2 pending", 7, 3, 2, 0],
     ["nothing decided", 0, 0, 12, 0],
     ["10 filed, 1 dismissed, 9 pending", 1, 0, 9, 0],
-  ])("%s -> %i pattern case(s)", async (_n, dismissed, upheld, pending, cases) => {
+    ["39 of 49 dismissed (79.6%, not 80%)", 39, 10, 0, 0],
+  ])("%s", async (_n, dismissed, upheld, pending, cases) => {
     const [u, target] = [await user(), await user()];
     await file(u, target, dismissed, "dismissed");
     await file(u, target, upheld, "penalized");
@@ -116,14 +118,34 @@ describe("run_abuse_signals", () => {
     expect(await raw(`select signals from moderation.abuse_signals where user_id = $1`, [u])).toHaveLength(1);
   });
 
-  it("a decided pattern is not re-flagged on the same reports", async () => {
-    const { u } = await crossing();
+  it("a decided pattern is not re-flagged on its reports; reports filed while it was open still count", async () => {
+    const { u, target } = await crossing();
     await run();
     const [c] = await patterns(u);
     await call("case_take($1)", [c!.id]);
     await call("case_decide($1, $2)", [c!.id, { type: "dismiss" }]);
     await run();
-    expect((await patterns(u)).map((x) => x.status)).toEqual(["resolved"]);
+    expect(await patterns(u)).toHaveLength(1);
+    await file(u, target, 10, "dismissed"); // after the first case opened
+    await run();
+    const all = await patterns(u);
+    expect(all.map((x) => [x.status, x.pattern.reports_filed])).toEqual(expect.arrayContaining([["resolved", 10], ["pending", 10]]));
+  });
+
+  it("a client cannot date or settle its own report", async () => {
+    const [u, p] = [await user(), randomUUID()];
+    await insertPublicPost(db.raw, p, await user(), "text");
+    const [r] = (
+      await db.asUser(u, (q) =>
+        q.query<J>(
+          `insert into public.reports (reporter_id, target_type, target_id, category, created_at, status)
+           values ($1, 'post', $2, 'spam', '2020-01-01', 'resolved') returning created_at, status`,
+          [u, p]
+        )
+      )
+    ).rows;
+    expect(r!.status).toBe("pending_review");
+    expect(Date.now() - r!.created_at.getTime()).toBeLessThan(60_000);
   });
 });
 
@@ -153,7 +175,12 @@ describe("deciding a pattern case", () => {
     ]);
   });
 
-  it.each([{ type: "remove_content", rule_key: "spam" }, { type: "send_media" }, { type: "direct", rule_key: "physical_threat" }])(
+  it.each([
+    { type: "remove_content", rule_key: "spam" },
+    { type: "send_media" },
+    { type: "direct", rule_key: "physical_threat" },
+    { type: "ladder", rule_key: "harassment" },
+  ])(
     "refuses %j",
     async (d) => {
       const { id } = await opened();
@@ -164,6 +191,7 @@ describe("deciding a pattern case", () => {
 
 it("case_get lists the subject's recent reports with outcomes, a media report's from the reviewed image", async () => {
   const { u, target } = await crossing();
+  await file(u, target, 1, "false_report");
   await file(u, target, 1, "content_removed");
   const p = randomUUID();
   await insertPublicPost(db.raw, p, target, "photo");
@@ -174,13 +202,19 @@ it("case_get lists the subject's recent reports with outcomes, a media report's 
   );
   await raw(`insert into public.reports (reporter_id, target_type, target_id, category) values ($1, 'post', $2, 'contains_women')`, [u, p]);
   await raw(`update moderation.review_queue set status = 'resolved' where reporter_id = $1`, [u]);
+  await file(u, target, 1, null); // undecided: shown without whom
   await run();
+  await file(u, target, 1, "dismissed"); // after the case opened: outside its window
   const [c] = await patterns(u);
   const view = await call("case_get($1)", [c!.id]);
   expect(view.pattern_reports).toHaveLength(10);
-  expect(view.pattern_reports.slice(0, 3).map((r: J) => [r.category, r.outcome, r.target_name])).toEqual([
+  expect(view.pattern_reports.slice(0, 5).map((r: J) => [r.category, r.outcome, r.target_name])).toEqual([
+    ["spam", "pending", null],
     ["contains_women", "dismissed_no_women", "u"],
     ["spam", "upheld_removed", "u"],
+    ["spam", "false_report", "u"],
     ["spam", "dismissed", "u"],
   ]);
+  expect(view.pattern_false_reporting).toEqual({ open_cases: 0, active_strikes: 0 });
+  expect(view.pattern).toMatchObject({ reports_filed: 14, reports_dismissed: 12, reports_upheld: 1 });
 });
