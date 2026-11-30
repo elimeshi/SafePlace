@@ -341,6 +341,35 @@ describe("admin error mapping (real SQL errors -> AdminErrorCode)", () => {
   });
 });
 
+describe("dashboards through the wrapper (8b)", () => {
+  it("dashOps, dashReviewers, dashClassifier and classificationLog return the shapes the screens read", async () => {
+    const u = await user("dash");
+    const m = randomUUID();
+    await raw(`insert into public.media_items (id, post_id, uploader_id, storage_path) values ($1, $2, $3, 'media/x')`, [m, await post(u), u]);
+    await raw(
+      `select moderation.complete_classification_job($1, 'general', 'anthropic', 'claude-haiku-5-5', 'levels', 0.9, 0,
+         '{"sex":0,"violence":0,"religion":0,"addictions":0}')`,
+      [m]
+    );
+
+    const ops = await admin.dashOps();
+    expect(Object.keys(ops.lanes).sort()).toEqual(["appeals", "images", "standard", "urgent"]);
+    expect([ops.days.length, typeof ops.cost.calls]).toEqual([30, "number"]);
+    expect((await admin.dashReviewers(30)).rows.map((r) => r.name)).toEqual(expect.arrayContaining(["reviewer", "reviewer2"]));
+    expect(await admin.dashClassifier(1)).toMatchObject({ total: 1, escalated: 0, groups: { sex: { n: 1, l0: 1 } } });
+    const [row] = await admin.classificationLog(null, 5);
+    expect(row).toMatchObject({ media_item_id: m, model_id: "claude-haiku-5-5", verdict: "levels", confidence: 0.9, outcome: "general" });
+    expect(await admin.classificationLog(row)).toEqual([]);
+  });
+
+  it.each<[string, () => Promise<unknown>, AdminErrorCode]>([
+    ["a reviewer opening the dashboard", () => api(STAFF.reviewer).dashOps(), "forbidden"],
+    ["a range the screens never send", () => admin.dashReviewers(14 as 7), "invalid"],
+  ])("%s -> %s", async (_, call, code) => {
+    await expect(call()).rejects.toMatchObject({ code });
+  });
+});
+
 // 8b settings and staff (migration 20261201100200): the wrapper's RPC and
 // argument names, the shapes the screens read, and the codes they branch on.
 describe("settings and staff wrapper", () => {

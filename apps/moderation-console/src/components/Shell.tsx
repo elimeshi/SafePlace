@@ -14,13 +14,15 @@ const NAV: Readonly<Record<Area, ReadonlyArray<readonly [NavKey, IconName, strin
     ["history", "history", "/review/history"],
     ["rubric", "help", "/review/rubric"],
   ],
-  // Hidden until 8b builds them (Eli, 2026-11-30): dash, then after a "-"
-  // separator reviewers, classifier, settings, staff. Settings and staff are built.
+  // Lab order; every 8b item is built.
   admin: [
+    ["dash", "dashboard", "/admin"],
     ["cases", "briefcase", "/admin/cases"],
     ["users", "user", "/admin/users"],
     ["audit", "list", "/admin/audit"],
     "-",
+    ["reviewers", "users", "/admin/reviewers"],
+    ["classifier", "cpu", "/admin/classifier"],
     ["settings", "sliders", "/admin/settings"],
     ["staff", "key", "/admin/staff"],
   ],

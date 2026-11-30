@@ -538,6 +538,76 @@ export const STATUS_STYLE = {
   banned: { c: "#C53030", bg: "#FBEAEA", icon: "ban" },
 } as const;
 
+/** 8b dashboards (lab aDashboard, aReviewers, aClassifier). */
+export const dashCopy = {
+  range: { 1: "היום", 7: "7 ימים", 30: "30 יום" },
+  weekdays: ["א", "ב", "ג", "ד", "ה", "ו", "ש"],
+  /** Durations: "48 שנ׳", "2.4 שנ׳", "1 ש׳ 12 דק׳". */
+  sec: (s: string) => `${s} שנ׳`,
+  min: (m: number) => `${m} דק׳`,
+  hours: (h: number) => `${h} ש׳`,
+  ops: {
+    title: "לוח בקרה",
+    urgentLate: "דחוף באיחור",
+    urgentRisk: (n: number) => `ו-${n} בסיכון`,
+    images: "תמונות בתור",
+    avgWait: (d: string) => `ממוצע המתנה ${d}`,
+    standard: "תיקים רגילים",
+    appeals: "ערעורים ממתינים",
+    needsSenior: (n: number) => `${n} דורש מנהל בכיר`,
+    stuck: "משימות תקועות",
+    lag: "פיגור המסווג",
+    lagNote: "זמן עד סיווג, חציון",
+    intake: (range: string) => `פריטים שנכנסו לפי נתיב · ${range}`,
+    sla: (range: string) => `עמידה ביעדי טיפול · ${range}`,
+    /** The lab's default SLA windows (moderation_config; the settings screen edits them). */
+    slaRow: { urgent: "דחוף · שעה", images: "תמונות · 4 שעות", standard: "רגיל · 24 שעות", appeals: "ערעורים · 72 שעות" },
+    users: "משתמשים",
+    today: { signups: "הצטרפו היום", posts: "פוסטים היום", reports: "דיווחים היום" },
+    /** Not in the lab: the same tiles over 7 or 30 days. */
+    range: {
+      signups: (r: string) => `הצטרפו · ${r}`,
+      posts: (r: string) => `פוסטים · ${r}`,
+      reports: (r: string) => `דיווחים · ${r}`,
+    },
+    cost: "עלות מסווג החודש (הערכה)",
+    /** Not in the lab (lab: "Haiku 5.5 + הסלמה"): the calls the estimate counts, and those without a price. */
+    costNote: (calls: string, escalations: string) => `${calls} סיווגים + ${escalations} הסלמות`,
+    costUnpriced: (n: string) => `${n} קריאות בלי מחיר לא נספרו`,
+  },
+  reviewers: {
+    title: "צוות הסיווג",
+    columns: ["סוקר", "שעות פעילות", "החלטות", "משימות לשעה", "דילוגים", "הסכמה עם ה-AI", "שונו בערעור", "סומנו כאסורים"],
+    note: "הסכמה עם ה-AI נמדדת רק במצב שבו הסוקר מחליט בלי לראות את תשובת ה-AI. מצב נוכחי: ",
+    modes: { blind: "עיוור", blind_then_feedback: "עיוור + משוב אחרי ההחלטה", shown: "מוצג" },
+    /** Not in the lab. */
+    empty: "אין עדיין סוקרים או פעילות בטווח הזה.",
+  },
+  classifier: {
+    title: "מסווג ה-AI",
+    classified: "תמונות שסווגו",
+    escalated: "הוסלמו ל-Sonnet",
+    human: "נשלחו לבדיקה אנושית",
+    dedupe: "עותקים זהים (dedupe)",
+    latency: "זמן סיווג חציוני",
+    groupColumns: ["קבוצה", "רמה 0", "רמה 1–2", "לא בטוח", "רמה 3"],
+    refusals: "סירובים",
+    logColumns: ["זמן", "מדיה", "מודל", "תשובה", "ביטחון", "תוצאה", "זמן"],
+    answer: {
+      all0: "הכול 0",
+      uncertain: "לא בטוח",
+      refused: "סירוב",
+      copyOf: (id: string) => `עותק של ${id}`,
+      /** Not in the lab. */
+      unsupported: "סוג קובץ לא נתמך",
+    },
+    /** "מסונן": a level above 0 somewhere. "הוסר" is not in the lab. */
+    outcome: { filtered: "מסונן", general: "כללי", review: "לבדיקה", removed: "הוסר" },
+    /** Not in the lab. */
+    logEmpty: "אין סיווגים בתקופת השמירה (90 יום).",
+  },
+} as const;
+
 /**
  * Settings and staff (8b): lab aSettings, aSettingConfirm, aStaff, aInvite.
  * The lab draws only the classification tab and the invite result; the other

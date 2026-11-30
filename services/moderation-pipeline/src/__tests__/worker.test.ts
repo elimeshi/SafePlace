@@ -83,6 +83,15 @@ describe("drainOnce", () => {
     expect(summary).toMatchObject({ claimed: 1, classified: 1, failed: 0 });
   });
 
+  it("records the escalation model on the completion when the classifier escalated", async () => {
+    for (const escalatedTo of ["claude-sonnet-5-5", undefined]) {
+      const { store, completed } = makeStore([job()]);
+      const provider = createStubClassifier({ fallback: { ...verdictsOf({ sex: { level: 0, confidence: 0.95 } }), escalatedTo } });
+      await drainOnce(deps(provider, store), 10);
+      expect(completed[0]?.escalatedModelId).toBe(escalatedTo ?? null);
+    }
+  });
+
   it("writes levels, reason and hashes; dedupes an identical image without calling the model", async () => {
     const bytes = new Uint8Array(
       await sharp({ create: { width: 16, height: 16, channels: 3, background: "#fff" } }).png().toBuffer()

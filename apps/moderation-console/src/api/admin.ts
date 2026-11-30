@@ -7,6 +7,7 @@
  */
 import type { SupabaseClient } from "@safeplace/api-client";
 import type { ContentGroup, ContentLevels, PenaltyType, ReviewReason } from "@safeplace/visibility-policy";
+import { dashRpcs, type DashApi } from "./dash";
 
 export type CaseKind = "report" | "prohibited_media" | "abuse_pattern" | "penalty_appeal";
 export type CaseLane = "urgent" | "images" | "standard" | "appeals";
@@ -333,7 +334,8 @@ export class AdminError extends Error {
   }
 }
 
-export interface AdminApi {
+/** The dashboards (8b) are part of the admin API: same RPC path, same errors. */
+export interface AdminApi extends DashApi {
   list(status?: "open" | "resolved" | "all"): Promise<CaseRow[]>;
   /** Takes (or extends) the 30-minute lock. Returns `taken_until`. */
   take(caseId: string): Promise<string>;
@@ -414,5 +416,6 @@ export function supabaseAdminApi(supabase: SupabaseClient): AdminApi {
         p_to: f.to ?? null,
       }),
     note: (caseId, text) => rpc("case_note", { p_case_id: caseId, p_note: text }),
+    ...dashRpcs(rpc),
   };
 }

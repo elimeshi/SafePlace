@@ -13,6 +13,7 @@ describe("createEscalatingClassifier", () => {
     const out = await c.classify(input);
     expect(secondary.classify).not.toHaveBeenCalled();
     expect(out.kind === "verdicts" && out.groups.sex.level).toBe(1);
+    expect(out.escalatedTo).toBeUndefined();
   });
 
   it("re-asks only the undecided groups and merges the second answer in", async () => {
@@ -23,9 +24,10 @@ describe("createEscalatingClassifier", () => {
       fallback: verdictsOf({ religion: { level: 2, confidence: 0.9 }, violence: { level: 0, confidence: 0.9 }, sex: { level: 1, confidence: 0.9 } }),
     });
     const onEscalate = vi.fn();
-    const c = createEscalatingClassifier({ primary, secondary, thresholds: DEFAULT_THRESHOLDS, onEscalate });
+    const c = createEscalatingClassifier({ primary, secondary, secondaryModelId: "claude-sonnet-5-5", thresholds: DEFAULT_THRESHOLDS, onEscalate });
     const out = await c.classify(input);
     expect(onEscalate).toHaveBeenCalledWith({ mediaItemId: "m", groups: ["violence", "religion"] });
+    expect(out.escalatedTo).toBe("claude-sonnet-5-5");
     expect(out.kind === "verdicts" && out.groups).toMatchObject({
       sex: { level: 0 },        // primary's settled answer wins over secondary's
       violence: { level: 0, confidence: 0.9 },
@@ -48,7 +50,7 @@ describe("createEscalatingClassifier", () => {
     const secondary = createStubClassifier({ fallback: { kind: "refused" } });
     const c = createEscalatingClassifier({ primary: undecidedPrimary(), secondary, thresholds: DEFAULT_THRESHOLDS });
     const out = await c.classify(input);
-    expect(out).toEqual({ kind: "refused" });
+    expect(out).toEqual({ kind: "refused", escalatedTo: "stub" }); // the provider name without a model id
     expect(resolveMediaOutcome(out, DEFAULT_THRESHOLDS)).toMatchObject({ reviewReason: "ai_refusal" });
   });
 

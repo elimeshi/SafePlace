@@ -129,6 +129,15 @@ SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... \
   pnpm --filter @safeplace/moderation-pipeline seed-sla-pauses
 ```
 
+## Deploying
+
+Apply the database migrations before deploying a new worker. The worker
+records which uploads the escalation model re-asked
+(`classification_scores.escalated_model_id`, migration
+`20261201100100_console_dashboards.sql`); until that migration is applied it
+still runs, but an escalated upload's completion would be refused by the old
+function signature.
+
 ## Tuning without a deploy
 
 Thresholds and the model id live in `moderation.pipeline_config`, not in the

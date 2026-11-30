@@ -3,7 +3,7 @@
  * moderation.sla_due must agree with slaDue in visibility-policy on every case.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { slaDue } from "@safeplace/visibility-policy";
+import { slaDue, slaState } from "@safeplace/visibility-policy";
 import { createTestDb, type TestDb } from "../harness";
 
 let db: TestDb;
@@ -59,6 +59,22 @@ const sqlDue = async (created: Date, minutes: number): Promise<number> => {
   );
   return new Date(rows[0]!.due).getTime();
 };
+
+// The dashboard's at-risk / late counts (8b) use the SQL mirror of slaState.
+describe("moderation.sla_state matches slaState", () => {
+  it.each(CASES.filter(([, m]) => m > 0))("created %im, %i minutes, sampled across the window", async (c, m) => {
+    const created = at(c);
+    const due = slaDue(created, m, pauses);
+    for (const k of [0, 0.5, 0.74, 0.75, 0.9, 1, 1.5]) {
+      const now = new Date(created.getTime() + k * (due.getTime() - created.getTime()));
+      const { rows } = await db.raw.query<{ s: string }>(
+        `select moderation.sla_state($1::timestamptz, $2::timestamptz, $3::timestamptz, 0.75) as s`,
+        [created.toISOString(), due.toISOString(), now.toISOString()]
+      );
+      expect([k, rows[0]!.s]).toEqual([k, slaState(created, due, now, pauses, 0.75)]);
+    }
+  });
+});
 
 describe("moderation.sla_due matches slaDue", () => {
   for (const [c, m] of CASES) {
