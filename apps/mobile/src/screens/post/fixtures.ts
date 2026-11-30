@@ -202,5 +202,6 @@ export function createFixtureBackend(scene: Scene): PostBackend {
     shareToGroup: ok,
     removeMedia: ok,
     appeal: ok,
+    resignMedia: () => Promise.resolve(null),
   };
 }

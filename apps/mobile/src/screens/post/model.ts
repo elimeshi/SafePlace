@@ -142,6 +142,7 @@ export const hasUnsettledMedia = (media: MediaView[]) => media.some((m) => m.cla
 export interface MediaPresentation {
   kind: "none" | "image" | "filtered";
   url?: string;
+  mediaId?: string;
   /** Another viewer's still-unclassified media: a neutral "processing" placeholder instead of the filtered one. */
   processing?: boolean;
   /** The author's own removed media: the neutral "the media was removed" placeholder (plan §5.2). */
@@ -159,7 +160,7 @@ export function presentMedia(media: MediaView[], isAuthor: boolean, gender?: Gen
     const removed = isAuthor && gender !== undefined && resolveUploaderMediaState(m.classification, m.levels, gender) === "removed";
     return { kind: "filtered", processing: !isAuthor && m.classification === "unclassified", removed };
   }
-  return { kind: "image", url: m.url };
+  return { kind: "image", url: m.url, mediaId: m.id };
 }
 
 // --- reporting -------------------------------------------------------------------

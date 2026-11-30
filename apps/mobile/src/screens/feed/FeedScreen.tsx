@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, Image, View, type NativeScrollEvent, type NativeSyntheticEvent, type ViewToken } from "react-native";
+import { FlatList, View, type NativeScrollEvent, type NativeSyntheticEvent, type ViewToken } from "react-native";
 import { useFocusEffect, useRouter, type Href } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import * as Linking from "expo-linking";
@@ -28,7 +28,7 @@ import { supabase } from "@/lib/supabase";
 import { useSession } from "@/session/SessionProvider";
 import { createFeedApi, type FeedApi } from "./api";
 import { AppBar } from "./AppBar";
-import { FeedPost, isIcon, type FeedPostActions } from "./FeedPost";
+import { FeedPost, isIcon, signedImage, type FeedPostActions } from "./FeedPost";
 import { FIXTURE_SCENES, createFixtureApi, fixtureMediaSlot, fixtureSceneName, type FixtureScene } from "./fixtures";
 import { nextCollapsed, shouldShowFollowRail } from "./scroll";
 import { SheetHost, StatusBand, useTabBarHeight } from "./shell";
@@ -172,6 +172,7 @@ export function FeedScreen() {
         if (!api || !m) return;
         api.appeal(m.id).then(() => dispatch({ type: "dismissNotice", postId: e.item.id }), () => undefined);
       },
+      resignMedia: (mediaId) => api?.resignMedia(mediaId) ?? Promise.resolve(null),
     }),
     [go, api, dispatch, feed.toggleLike, feed.toggleSave]
   );
@@ -200,7 +201,7 @@ export function FeedScreen() {
                     icon={p.icon}
                     previewText={p.previewText}
                     filtered={p.filtered}
-                    media={p.mediaUrl ? (fixtureMediaSlot(p.mediaUrl) ?? <Image source={{ uri: p.mediaUrl }} style={{ width: "100%", height: "100%" }} resizeMode="cover" />) : undefined}
+                    media={p.mediaUrl && c.media ? (fixtureMediaSlot(p.mediaUrl) ?? signedImage([c.media], p.mediaUrl, actions.resignMedia)) : undefined}
                     lastAuthor={p.lastAuthor}
                     time={p.time}
                     onPress={() => go(c.kind === "group" ? `/group/${c.id}` : `/space/${c.id}`)}

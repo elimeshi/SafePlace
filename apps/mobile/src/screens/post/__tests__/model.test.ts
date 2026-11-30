@@ -150,7 +150,7 @@ describe("ownMediaStrip (three-tier outcome, through visibility-policy)", () => 
 
 describe("media presentation", () => {
   it("shows an image when the API served a URL", () => {
-    expect(presentMedia([mv("1", "general")], false)).toEqual({ kind: "image", url: "u" });
+    expect(presentMedia([mv("1", "general")], false)).toEqual({ kind: "image", url: "u", mediaId: "1" });
   });
   it("never shows a withheld item: filtered / no path -> placeholder", () => {
     expect(presentMedia([mv("1", "contains_women", { filtered: true, url: null })], false).kind).toBe("filtered");

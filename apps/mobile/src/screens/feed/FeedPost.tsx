@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Image } from "react-native";
+import type { MediaView } from "@safeplace/api-client";
 import {
   FilteredMedia,
   ICON_NAMES,
@@ -11,6 +11,7 @@ import {
   type IconName,
 } from "@safeplace/ui";
 import { contentNoticeProps } from "@/lib/contentNotice";
+import { SignedImage, type ResignMedia } from "@/lib/SignedImage";
 import { restrictionCopy } from "@/screens/restriction/copy";
 import { feedScreenCopy } from "./copy";
 import { fixtureMediaSlot } from "./fixtures";
@@ -31,6 +32,13 @@ export interface FeedPostActions {
   dismissNotice: (postId: string) => void;
   removeMedia: (entry: FeedEntry) => void;
   appeal: (entry: FeedEntry) => void;
+  resignMedia: ResignMedia;
+}
+
+/** The first media's image (its slot is sized by the card); re-signs once if the URL expired. */
+export function signedImage(media: readonly MediaView[], uri: string, resign: ResignMedia) {
+  const id = media[0]?.id;
+  return id ? <SignedImage mediaId={id} uri={uri} resign={resign} style={{ width: "100%", height: "100%" }} resizeMode="cover" /> : null;
 }
 
 /** One feed card: maps an entry onto the UI kit's PostCard. No visibility decision is made here. */
@@ -82,7 +90,7 @@ export function FeedPost({
           m.filtered ? (
             <FilteredMedia height={120} label={contentCopy.filteredLabel} hint={null} />
           ) : m.url ? (
-            (fixtureMediaSlot(m.url) ?? <Image source={{ uri: m.url }} style={{ width: "100%", height: 120 }} resizeMode="cover" />)
+            (fixtureMediaSlot(m.url) ?? signedImage(q.post.media, m.url, actions.resignMedia))
           ) : undefined
         }
       />
@@ -96,7 +104,7 @@ export function FeedPost({
       filteredLabel={c.removed ? restrictionCopy.removedMedia.title : undefined}
       filteredHint={c.removed ? restrictionCopy.removedMedia.message : undefined}
       filteredIcon={c.removed ? "eye-off" : undefined}
-      mediaSlot={fixtureMediaSlot(c.data.media) ?? undefined}
+      mediaSlot={c.data.media ? (fixtureMediaSlot(c.data.media) ?? signedImage(entry.item.media, c.data.media, actions.resignMedia)) : undefined}
       mediaHeight={mediaHeight}
       stateStrip={strip}
       quote={quote}

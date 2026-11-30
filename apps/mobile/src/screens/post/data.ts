@@ -6,6 +6,7 @@ import {
   fetchComments,
   fetchPost,
   fetchQuotedPost,
+  getSignedMediaUrl,
   getCopyLink,
   LEVEL_COLUMNS,
   likeComment,
@@ -120,6 +121,8 @@ export interface PostBackend {
   shareToGroup(postId: string, groupId: string): Promise<void>;
   removeMedia(mediaId: string): Promise<void>;
   appeal(mediaId: string): Promise<void>;
+  /** A fresh signed URL after the old one expired; null when no longer served (media_items_visible decides). */
+  resignMedia(mediaId: string): Promise<string | null>;
 }
 
 // --- helpers ---------------------------------------------------------------------
@@ -304,5 +307,6 @@ export function createSupabaseBackend(supabase: SupabaseClient, userId: string):
     appeal: async (id) => {
       await appealClassification(supabase, id);
     },
+    resignMedia: async (id) => (await getSignedMediaUrl(supabase, id)).url,
   };
 }
