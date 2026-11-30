@@ -584,3 +584,69 @@ wording):
   and `p5a/ui`): data tier + api-client; `packages/ui` components + full-width posts.
 - ADRs 0026–0028 written; backlog §I/§J/§K and legal #3/#5/#16/#17/#22 annotated
   (all still 🔴).
+
+### 2026-11-30 — implementation complete (Waves 1–3)
+
+**Built** (five agent branches merged into `phase-5a-personal`, then reviewed and fixed by
+the lead):
+- Data tier: migrations A–D (`20261130100000`…`100300`), 8 new policy rules, SQL mirrors,
+  parity (`profile.parity.test.ts`, `personal-area.test.ts`); api-client `profile`,
+  `avatar`, `people`, `blocks`. Lead additions: `bio` in `my_follow_list`,
+  `my_saved_count` (matches the saved list), compose reads the default exposure through
+  `my_profile`, signup validates 2–30.
+- UI: full-width posts (`PostCard`, `Skeleton`, feed list, Gallery `FeedColumn`), profile
+  header, tabs, grid, settings rows, radio-card level picker, confirm sheets with typed
+  step, presets, people rows, one shared `TopBar`; Rubik 500 loaded.
+- Screens: personal area, people, saved, public profile + About + menu + report-user,
+  block from post / comment / profile menus, edit profile + avatar (via
+  `/wire-moderation`), settings root / account / privacy / block list / sign out,
+  content filter + double confirm + feed preferences + the Phase 4 "why" sheet through the
+  same flow, onboarding step 3 (ADR 0028).
+
+**Verified:**
+- `pnpm typecheck` 9/9; `pnpm lint` 0 errors (one old warning, `feed/api.ts`);
+  `pnpm test` 8/8 packages: db-testing 943, visibility-policy 254, ui 181, mobile 164,
+  moderation-pipeline 133, console 69, api-client 43 (+3 live-only skipped),
+  design-tokens 11.
+- `/visibility-audit` on every new read path and the UI: all six items ✅ (no changes
+  needed). The `avatarFiltered` flag adds nothing beyond the accepted base-table levels
+  (`content-categories.md` §5); the UI renders filtered exactly like no photo.
+- `/wire-moderation` on the avatar surface: done (insert trigger enqueues; never awaited;
+  three outcomes from `resolveUploaderMediaState`).
+- Pixel (Playwright Chromium, Expo web 390×844, app vs lab render, 0.5% threshold):
+  - Phase 5a: 40/46 pass. Residuals, all explained: `avatarNotice` 5.6% (the shared,
+    locked notice puts "מה זוהה?" on its own line; the 5a lab drew it inline — the shared
+    component wins), `avatarProcessing` / `avatarReview` ~0.6% (the lab hard-codes
+    "67/300" for a 62-character bio), `editSuspended` 0.55% (the lab, copied from Phase 8,
+    says "יום ראשון" for 16.11.2026, a Monday), `onbDefaults` 1.5% / `onbDefaultsSheet`
+    0.7% (glass blur and a 1px card offset on a gradient).
+  - Phase 4 with full-width posts: 22/24 pass. `notice` 2.6% and `own` 1.3% are
+    pre-existing: the Phase 4 lab still draws the old women-only notice copy, retired by
+    the classifier cascade (ADR 0018, copy accepted 2026-11-01).
+  - Fixed during the run: CSS margin collapse in two confirm-sheet spots, the onboarding
+    CTA label (Rubik 600, as in the locked onboarding reference; it was Assistant), the
+    Gallery feed column.
+- Lab render vs the Edge-exported reference PNGs differs ~0.8–3.4% on every screen
+  (engine anti-aliasing), as in Phase 4; the lab render is the baseline.
+
+**Engineering decisions to confirm with Eli** (reversible, each one line in code):
+- Typed confirm ignores spaces around "מאשר" (keyboards add one after a suggestion).
+- Step 2 "חזרה" returns to step 1; tapping outside cancels the whole change.
+- Tabs `backBehavior="history"`: back returns to the previous screen (it went Home).
+  This also changes back from the Phase 4 post and compose routes.
+- Unsaving inside the saved list keeps the card (with an empty bookmark) until refresh.
+- The block row also appears on suggested posts.
+- An avatar removed by moderation shows the initial with no message (no copy exists).
+
+**New Hebrew strings not in the lab (drafts for Eli; marked in the copy modules):**
+signup name-length error; the warnings for turning the avatar filter and suggested posts
+back on; save-failed / load-failed / list-load error texts; empty followers and empty own
+profile; toasts for a failed privacy write, unblock and sign-out; the screen-reader label
+"שליחת הודעה".
+
+**Not done / open:**
+- Hosted Supabase: the four migrations are not applied. They need Eli's approval and must
+  go after 8a's migrations reach hosted.
+- No device run and no live-backend run (PostgREST, real Storage, image picker).
+- This branch contains `phase-8-admin` (merged 2026-11-30); merge `main` again once 8a
+  lands there.
