@@ -3,16 +3,20 @@ import { shadows } from "@safeplace/design-tokens";
 import { theme } from "../theme";
 import { rubik } from "../foundation/style";
 
-/** Lab `.cta` / `.cta.secondary`: radius 18, Rubik 600 16, padding 14/26. */
-export type ActionButtonVariant = "primary" | "secondary";
+/**
+ * Lab `.cta` / `.cta.secondary` / `.cta.danger`: radius 18, Rubik 600 16,
+ * padding 14/26. Disabled is `.cta.dim`: opacity .4, no shadow.
+ */
+export type ActionButtonVariant = "primary" | "secondary" | "danger";
 
-export function resolveActionButtonStyle(variant: ActionButtonVariant): { container: ViewStyle; label: TextStyle } {
+export function resolveActionButtonStyle(variant: ActionButtonVariant, disabled = false): { container: ViewStyle; label: TextStyle } {
   const base: ViewStyle = {
     borderRadius: 18,
     paddingVertical: 14,
     paddingHorizontal: 26,
     alignItems: "center",
     justifyContent: "center",
+    ...(disabled ? { opacity: 0.4 } : null),
   };
   if (variant === "secondary") {
     return {
@@ -21,7 +25,11 @@ export function resolveActionButtonStyle(variant: ActionButtonVariant): { contai
     };
   }
   return {
-    container: { ...base, backgroundColor: theme.colors.primary, boxShadow: shadows.cta },
+    container: {
+      ...base,
+      backgroundColor: variant === "danger" ? theme.colors.danger : theme.colors.primary,
+      ...(variant === "primary" && !disabled ? { boxShadow: shadows.cta } : null),
+    },
     label: { ...rubik(16), color: "#FFFFFF" },
   };
 }

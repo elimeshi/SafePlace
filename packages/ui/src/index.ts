@@ -10,6 +10,8 @@ export { assistant, rubik, lh, tintOnWhite } from "./foundation/style";
 // Content
 export * from "./content/Icon";
 export * from "./content/Avatar";
+export * from "./content/PresetAvatar";
+export { PRESET_COUNT, isPresetIndex } from "./content/presets";
 export * from "./content/SourceLabel";
 export * from "./content/InteractionBar";
 export * from "./content/FilteredMedia";
@@ -76,3 +78,15 @@ export { composeCopy } from "./compose/copy";
 
 // Surfaces
 export * from "./surfaces/PostCard";
+export { POST_SEPARATOR } from "./surfaces/PostCard.styles";
+
+// Personal area, profile, settings (Phase 5a)
+export * from "./personal/ProfileHeader";
+export * from "./personal/ProfileTabs";
+export * from "./personal/PhotoGrid";
+export * from "./personal/SettingsRow";
+export * from "./personal/LevelPicker";
+export * from "./personal/PeopleRow";
+export * from "./personal/ConfirmSheet";
+export { isTypedConfirmMatch } from "./personal/confirm";
+export { personalCopy, type PersonalCopy } from "./personal/copy";

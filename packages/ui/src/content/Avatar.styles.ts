@@ -60,3 +60,29 @@ export function resolveAvatarStyle({
     },
   };
 }
+
+/**
+ * Lab `.avp` + `.avp .lt`: a preset disc with the initial in white Rubik 600
+ * (0.42× diameter) over a soft shadow; `.pregrid .p.sel` rings the chosen one
+ * (3px surface gap, then primary out to 5.5px).
+ */
+export function resolvePresetAvatarStyle(size: number, selected: boolean): { disc: ViewStyle; initial: TextStyle } {
+  return {
+    disc: {
+      width: size,
+      height: size,
+      borderRadius: theme.radius.full,
+      overflow: "hidden",
+      alignItems: "center",
+      justifyContent: "center",
+      ...(selected ? { boxShadow: `0 0 0 3px ${theme.colors.surface}, 0 0 0 5.5px ${theme.colors.primary}` } : null),
+    },
+    initial: {
+      ...rubik(avatarFontSize(size)),
+      color: theme.colors.white,
+      textShadowColor: "rgba(16,26,58,.35)",
+      textShadowOffset: { width: 0, height: 1 },
+      textShadowRadius: 3,
+    },
+  };
+}

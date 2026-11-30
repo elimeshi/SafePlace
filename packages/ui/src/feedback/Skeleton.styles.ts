@@ -1,5 +1,5 @@
 import type { ViewStyle } from "react-native";
-import { feedColors, shadows } from "@safeplace/design-tokens";
+import { feedColors } from "@safeplace/design-tokens";
 import type { CssGradient } from "@safeplace/design-tokens";
 import { theme } from "../theme";
 
@@ -27,11 +27,9 @@ export function shimmerTranslate(width: number): { from: number; to: number } {
   return { from: -width, to: width };
 }
 
-/** Lab `.skc`: the skeleton post card shell. */
+/** Lab `.pf-flat .skc`: the skeleton post shell, full width like the post (Q6); 8px ground between two. */
 export const skeletonCardStyle: ViewStyle = {
   backgroundColor: theme.colors.surface,
-  borderRadius: 24,
-  boxShadow: shadows.soft,
   paddingVertical: 15,
   paddingHorizontal: 16,
   gap: 10,

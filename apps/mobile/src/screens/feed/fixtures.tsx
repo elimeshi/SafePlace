@@ -218,7 +218,7 @@ export const FIXTURE_SCENES: Record<string, () => FixtureScene> = {
   empty: () => ({ status: "empty", entries: [] }),
   error: () => ({ status: "error", entries: [] }),
   skeleton: () => ({ status: "loading", entries: [] }),
-  expanded: () => ({ status: "ready", entries: [lab.p2()], collapsed: true, expandedOver: true, listPaddingTop: 274 }),
+  expanded: () => ({ status: "ready", entries: [lab.p2()], collapsed: true, expandedOver: true, listPaddingTop: 278 }),
   quote: () => ({
     status: "ready",
     zones: false,

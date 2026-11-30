@@ -1,9 +1,14 @@
 import { Image, Text, View } from "react-native";
 import { theme } from "../theme";
 import { avatarFallbackInitial, resolveAvatarStyle } from "./Avatar.styles";
+import { PresetAvatar } from "./PresetAvatar";
+import { isPresetIndex } from "./presets";
 
 export interface AvatarProps {
+  /** Photo URI. Pass it only when the viewer may see it (canViewProfilePhoto); a filtered photo renders as "no photo" (legal #17). */
   src?: string;
+  /** Code-drawn preset 0–11 (phase-5a decision 9); used when there is no `src`. Invalid ids fall back to the initial. */
+  preset?: number | null;
   name?: string;
   size?: number;
   /** Accent ring = unseen status in the stories rail (feed-spec §2.1.2). */
@@ -13,12 +18,13 @@ export interface AvatarProps {
 }
 
 /**
- * Safe-Place Avatar (feed lab `.av`). Round profile image; falls back to the
- * first initial of `name` on a soft blue tint when no `src` is given. The
+ * Safe-Place Avatar (feed lab `.av`, personal lab `.avp`). Photo, else a
+ * preset, else the first initial of `name` on a soft blue tint. The
  * optional `ring` is painted outside the disc, so the disc keeps `size`.
  */
 export function Avatar({
   src,
+  preset,
   name = "",
   size = 44,
   ring = false,
@@ -35,6 +41,8 @@ export function Avatar({
           source={{ uri: src }}
           style={image}
         />
+      ) : isPresetIndex(preset) ? (
+        <PresetAvatar index={preset} name={name} size={size} />
       ) : (
         <Text style={initial}>{avatarFallbackInitial(name)}</Text>
       )}

@@ -14,6 +14,7 @@ import {
   PostMenuSheet,
   ReportSheet,
   ShareSheet,
+  POST_SEPARATOR,
   Skeleton,
   SkeletonPostCard,
   SpaceCard,
@@ -237,7 +238,7 @@ export function FeedScreen() {
             <Skeleton key={i} width={156} height={150} radius={18} />
           ))}
         </View>
-        <View style={{ flexDirection: "column", gap: 14, paddingTop: 4, paddingHorizontal: 14, paddingBottom: 18 }}>
+        <View style={{ flexDirection: "column", gap: POST_SEPARATOR }}>
           <SkeletonPostCard media />
           <SkeletonPostCard />
         </View>
@@ -274,9 +275,9 @@ export function FeedScreen() {
             renderItem={({ item }) => (
               <FeedPost entry={item} noticeDismissed={state.noticeDismissed} actions={actions} now={now} mediaHeight={scene?.mediaHeight} />
             )}
-            ItemSeparatorComponent={() => <View style={{ height: 14 }} />}
-            contentContainerStyle={{ paddingTop: 4 + (scene?.listPaddingTop ?? 0), paddingHorizontal: 14, paddingBottom: 18 }}
-            ListFooterComponent={state.loadingMore ? <View style={{ paddingTop: 14 }}><SkeletonPostCard /></View> : null}
+            ItemSeparatorComponent={() => <View style={{ height: POST_SEPARATOR }} />}
+            contentContainerStyle={{ paddingTop: scene?.listPaddingTop ?? 0 }}
+            ListFooterComponent={state.loadingMore ? <View style={{ paddingTop: POST_SEPARATOR }}><SkeletonPostCard /></View> : null}
             onScroll={onScroll}
             scrollEventThrottle={16}
             onEndReached={feed.loadMore}
