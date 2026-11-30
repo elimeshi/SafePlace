@@ -1,7 +1,9 @@
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { CONTENT_GROUP_LABELS_HE } from "@safeplace/shared-types";
 import { CONTENT_GROUPS, type FilterSettings } from "@safeplace/visibility-policy";
-import { Icon, LevelPicker, SettingsGroup, SettingsRow, arrowNames, assistant, lh, personalCopy, rubik, useDirection } from "@safeplace/ui";
+import { Icon, LevelPicker, SettingsGroup, SettingsRow, assistant, lh, personalCopy } from "@safeplace/ui";
+
+export { TopBar as SettingsTopBar } from "@safeplace/ui";
 import { theme } from "@/lib/theme";
 import type { FilterChange } from "./dangerous";
 import { filterCopy } from "./filterCopy";
@@ -14,38 +16,6 @@ import { filterCopy } from "./filterCopy";
  */
 
 /** Lab `.topbar`: back button and title over a hairline. */
-export function SettingsTopBar({ title, onBack }: { title: string; onBack?: () => void }) {
-  const dir = useDirection();
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 4,
-        paddingTop: 2,
-        paddingHorizontal: 8,
-        paddingBottom: 8,
-        minHeight: 52,
-        backgroundColor: theme.colors.surface,
-        borderBottomWidth: 1,
-        borderBottomColor: theme.colors.ink100,
-      }}
-    >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={filterCopy.back}
-        onPress={onBack}
-        style={{ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" }}
-      >
-        <Icon name={arrowNames(dir).back} size={22} color={theme.colors.ink700} />
-      </Pressable>
-      <Text accessibilityRole="header" numberOfLines={1} style={{ ...rubik(16.5), color: theme.colors.ink900, flex: 1, minWidth: 0 }}>
-        {title}
-      </Text>
-    </View>
-  );
-}
-
 export interface FilterBodyProps {
   settings: FilterSettings;
   onRequest?: (change: FilterChange) => void;

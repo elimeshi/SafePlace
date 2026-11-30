@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
-import { Avatar, ConfirmSheet, EmptyState, Icon, Skeleton, arrowNames, rubik, useDirection, type IconName, type PostCardAuthor } from "@safeplace/ui";
+import { View } from "react-native";
+import { Avatar, ConfirmSheet, EmptyState, Skeleton, type IconName, type PostCardAuthor } from "@safeplace/ui";
 import { theme } from "@/lib/theme";
 import { fixtureMediaSlot } from "@/screens/feed/fixtures";
 import { profileCopy } from "./copy";
@@ -17,46 +17,7 @@ export function Screen({ statusBar, children, overlay, white = false }: { status
   );
 }
 
-/** Lab `.topbar`: back, an ellipsised title, an optional end action ("⋯"). */
-export function TopBar({ title, onBack, onMore }: { title: string; onBack?: () => void; onMore?: () => void }) {
-  const dir = useDirection();
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 4,
-        paddingTop: 2,
-        paddingHorizontal: 8,
-        paddingBottom: 8,
-        minHeight: 52,
-        backgroundColor: theme.colors.surface,
-        borderBottomWidth: 1,
-        borderBottomColor: theme.colors.ink100,
-      }}
-      testID="top-bar"
-    >
-      <IconButton icon={arrowNames(dir).back} label={profileCopy.profile.backA11y} onPress={onBack} />
-      <Text style={{ ...rubik(16.5), color: theme.colors.ink900, flex: 1, minWidth: 0 }} numberOfLines={1}>
-        {title}
-      </Text>
-      {onMore ? <IconButton icon="more-horizontal" label={profileCopy.profile.moreA11y} onPress={onMore} /> : null}
-    </View>
-  );
-}
-
-function IconButton({ icon, label, onPress }: { icon: IconName; label: string; onPress?: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={{ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" }}
-    >
-      <Icon name={icon} size={22} color={theme.colors.ink700} />
-    </Pressable>
-  );
-}
+export { TopBar } from "@safeplace/ui";
 
 /** A resolved avatar; `fixture:<scene>` urls draw the lab's abstract stand-in (dev only). */
 export function UserAvatar({ avatar, name, size }: { avatar: AvatarVM; name: string; size: number }) {

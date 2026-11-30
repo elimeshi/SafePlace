@@ -1,65 +1,11 @@
 import { useCallback, useState, type ReactNode } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
-import { Icon, arrowNames, rubik, useDirection } from "@safeplace/ui";
 import { theme } from "@/lib/theme";
 import { SheetHost, StatusBand } from "@/screens/feed/shell";
-import { accountCopy as copy } from "./copy";
 
-/** Lab `.topbar`: back, a title that takes the row, and an optional text action ("שמירה"). */
-export function TopBar({
-  title,
-  onBack,
-  action,
-}: {
-  title: string;
-  onBack?: () => void;
-  action?: { label: string; onPress?: () => void; dim?: boolean };
-}) {
-  const dir = useDirection();
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 4,
-        paddingTop: 2,
-        paddingHorizontal: 8,
-        paddingBottom: 8,
-        minHeight: 52,
-        backgroundColor: theme.colors.surface,
-        borderBottomWidth: 1,
-        borderBottomColor: theme.colors.ink100,
-      }}
-    >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={copy.backA11y}
-        onPress={onBack}
-        style={{ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" }}
-        testID="top-bar-back"
-      >
-        <Icon name={arrowNames(dir).back} size={22} color={theme.colors.ink700} />
-      </Pressable>
-      <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, ...rubik(16.5), color: theme.colors.ink900 }} accessibilityRole="header">
-        {title}
-      </Text>
-      {action ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: action.dim }}
-          disabled={action.dim}
-          onPress={action.onPress}
-          style={{ paddingVertical: 8, paddingHorizontal: 10, opacity: action.dim ? 0.4 : 1 }}
-          testID="top-bar-action"
-        >
-          <Text style={{ ...rubik(15), color: theme.colors.primary }}>{action.label}</Text>
-        </Pressable>
-      ) : null}
-    </View>
-  );
-}
+export { TopBar } from "@safeplace/ui";
 
 /** Lab `.scroll` (`white`: the edit screens). */
 export function Body({ children, white = false }: { children: ReactNode; white?: boolean }) {

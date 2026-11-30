@@ -82,6 +82,7 @@ export { POST_SEPARATOR } from "./surfaces/PostCard.styles";
 
 // Personal area, profile, settings (Phase 5a)
 export * from "./personal/ProfileHeader";
+export * from "./personal/TopBar";
 export * from "./personal/ProfileTabs";
 export * from "./personal/PhotoGrid";
 export * from "./personal/SettingsRow";

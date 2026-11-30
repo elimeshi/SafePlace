@@ -5,6 +5,7 @@
  */
 export const personalCopy = {
   soon: "בקרוב",
+  topBar: { back: "חזרה", more: "אפשרויות נוספות" },
   profile: {
     followers: "עוקבים",
     following: "נעקבים",
