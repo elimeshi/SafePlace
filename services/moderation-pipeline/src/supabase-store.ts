@@ -151,8 +151,13 @@ export function resolvedFromRow(row: ResolvedRow | null | undefined): ResolvedBy
     religion: row.religion_level,
     addictions: row.addictions_level,
   };
-  // A row without full levels is not a verdict to copy.
-  if (!isContentLevels(levels)) return null;
+  // A row without full levels is not a verdict to copy, unless it was removed:
+  // the removal is the verdict (security review M5).
+  if (!isContentLevels(levels)) {
+    return row.classification === "removed"
+      ? { sourceMediaItemId: row.media_item_id, classification: "removed", levels: null }
+      : null;
+  }
   return { sourceMediaItemId: row.media_item_id, classification: row.classification, levels };
 }
 

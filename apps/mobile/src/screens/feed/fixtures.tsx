@@ -93,6 +93,7 @@ const VIEWER: Viewer = {
   blockedUsers: new Set(),
   mutedUsers: new Set(),
   suppressedSuggestions: new Set(),
+  banned: false,
 };
 
 function entry(p: {
@@ -210,6 +211,10 @@ export const FIXTURE_SCENES: Record<string, () => FixtureScene> = {
       entry({ ...OWN, id: "own2", ageMin: 61, text: "שמחת בר המצווה של יוסי 🎉", likes: 3, comments: 1, media: [media("o2", "table", "contains_women", { sex: 1, violence: 1, religion: 0, addictions: 0 })] }),
     ],
   }),
+  // Phase 8 phone lab (admin-lab.html): the restriction comes from screens/restriction/fixtures.
+  mBanner: () => ({ status: "ready", entries: [lab.p1(), lab.p0()], zones: false }),
+  mBlockedSheet: () => ({ status: "ready", entries: [lab.p1()], zones: false }),
+  mAppealSent: () => ({ status: "ready", entries: [lab.p1()], zones: false }),
   empty: () => ({ status: "empty", entries: [] }),
   error: () => ({ status: "error", entries: [] }),
   skeleton: () => ({ status: "loading", entries: [] }),

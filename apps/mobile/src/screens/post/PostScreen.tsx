@@ -33,6 +33,8 @@ import { postCopy } from "./copy";
 import type { PostBackend, PostView, ScreenData } from "./data";
 import { formatRelativeTime, mentionFor, ownMediaStrip, presentMedia } from "./model";
 import { usePostController, type DevInit } from "./usePostController";
+import { useRestriction } from "@/screens/restriction/context";
+import { restrictionCopy } from "@/screens/restriction/copy";
 
 export interface PostScreenProps {
   backend: PostBackend;
@@ -52,6 +54,7 @@ const GAP = 9;
 /** Single post (03 §2–§5): the full post, the interaction bar, two-level comments, a sticky comment box. */
 export function PostScreen({ backend, postId, onBack, onOpenPost, renderMedia, devInit, topInset = 0 }: PostScreenProps) {
   const c = usePostController(backend, postId, devInit);
+  const { guard } = useRestriction();
   const scroll = useRef<ScrollView>(null);
   const commentsY = useRef(0);
   const commentsRef = useRef<View>(null);
@@ -88,7 +91,7 @@ export function PostScreen({ backend, postId, onBack, onOpenPost, renderMedia, d
 
   const { post } = view;
   const isAuthor = post.authorId === data.viewerId;
-  const media = presentMedia(view.media, isAuthor);
+  const media = presentMedia(view.media, isAuthor, data.viewerGender);
   const strip = isAuthor ? ownMediaStrip(view.media, data.viewerGender, c.dismissed) : { kind: "none" as const };
   const hasPublicAudience = post.audiences.some((a) => a.kind === "public");
   const targets = view.shareTargets;
@@ -102,7 +105,7 @@ export function PostScreen({ backend, postId, onBack, onOpenPost, renderMedia, d
 
   const renderComment = (cm: Comment, root: Comment, level: 1 | 2) => {
     const own = cm.authorId === data.viewerId;
-    const m = presentMedia(cm.media, own);
+    const m = presentMedia(cm.media, own, data.viewerGender);
     const s = own ? ownMediaStrip(cm.media, data.viewerGender, c.dismissed) : { kind: "none" as const };
     return (
       <View key={cm.id}>
@@ -118,7 +121,7 @@ export function PostScreen({ backend, postId, onBack, onOpenPost, renderMedia, d
           mediaUri={m.kind === "image" && !renderMedia ? m.url : undefined}
           mediaSlot={m.kind === "image" ? renderMedia?.(m.url ?? "") : undefined}
           mediaFiltered={m.kind === "filtered"}
-          filteredLabel={m.processing ? contentCopy.processingStrip : undefined}
+          filteredLabel={m.removed ? restrictionCopy.removedMedia.title : m.processing ? contentCopy.processingStrip : undefined}
           onLike={() => c.toggleCommentLike(cm)}
           onReply={() => c.startReply(cm)}
           onLongPress={() => c.setSheet({ type: "comment", commentId: cm.id })}
@@ -170,8 +173,9 @@ export function PostScreen({ backend, postId, onBack, onOpenPost, renderMedia, d
               saved: c.stats.saved,
             }}
             filtered={media.kind === "filtered"}
-            filteredLabel={media.processing ? contentCopy.processingStrip : undefined}
-            filteredHint={media.processing ? "" : undefined}
+            filteredLabel={media.removed ? restrictionCopy.removedMedia.title : media.processing ? contentCopy.processingStrip : undefined}
+            filteredHint={media.removed ? restrictionCopy.removedMedia.message : media.processing ? "" : undefined}
+            filteredIcon={media.removed ? "eye-off" : undefined}
             mediaSlot={mediaSlot}
             quote={view.quote ? <Quote quote={view.quote} onOpen={onOpenPost} /> : undefined}
             stateStrip={<OwnStrip strip={strip} onUnderstood={c.dismissNotice} onRemove={(id) => void c.removeOwnMedia(id)} onAppeal={(id) => void c.appeal(id)} />}
@@ -232,8 +236,8 @@ export function PostScreen({ backend, postId, onBack, onOpenPost, renderMedia, d
           me={{ name: data.viewerName }}
           value={c.draft}
           onChangeText={c.setDraft}
-          onSend={() => void c.send()}
-          onAttach={() => void c.pickImage()}
+          onSend={() => guard("comment", () => void c.send())}
+          onAttach={() => guard("comment", () => void c.pickImage())}
           replyingTo={c.replyTo?.name}
           onCancelReply={() => c.setReplyTo(null)}
         />

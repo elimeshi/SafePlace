@@ -54,7 +54,8 @@ export type MediaClassification =
   | "unclassified" // queued, not yet scored
   | "general" // low probability of containing women — unfiltered
   | "pending_review" // medium probability — frozen pending human moderation
-  | "contains_women"; // high probability — subject to viewer filtering
+  | "contains_women" // high probability — subject to viewer filtering
+  | "removed"; // a reviewer marked it prohibited — hidden from everyone, the uploader included
 
 /**
  * One audience a post (or any content) is addressed to. Orthogonal to
@@ -86,13 +87,47 @@ export interface PostContext {
   status: PostStatus;
   exposure: ContentExposure;
   sourceKind: PostSourceKind;
+  /** A banned author's content is hidden from everyone while the ban stands (Phase 8 plan §2 fork 16). */
+  authorBanned: boolean;
+  /** `removed_at` is set: an admin removed it (Phase 8 plan §3.4). */
+  removed: boolean;
+  /**
+   * The author deleted it while a legal hold covered it, so it was kept
+   * (`deleted_by_owner_at`). Gone for everyone, the author included.
+   */
+  deletedByOwner: boolean;
 }
 
 /** What a visibility decision about a comment needs to know. */
 export interface CommentContext {
   authorId: string;
+  authorBanned: boolean;
+  removed: boolean;
+  deletedByOwner: boolean;
   post: PostContext;
 }
+
+/**
+ * The penalty state of an account (Phase 8 plan §2 fork 16). A suspension is
+ * derived from `suspendedUntil` against the clock, so it lapses without a sweep.
+ */
+export interface AccountState {
+  /** "inactive": every other DB status (frozen, pending_deletion, deleted, the unused suspended). It fails closed. */
+  status: "active" | "banned" | "inactive";
+  suspendedUntil: Date | null;
+}
+
+/** Every kind of write an account restriction can gate (SQL: account_write_allowed). */
+export type WriteAction =
+  | "post"
+  | "comment"
+  | "message"
+  | "message_request"
+  | "profile_edit"
+  | "media_upload"
+  | "interaction" // like, save, follow, mute, block
+  | "report"
+  | "appeal";
 
 /**
  * A user's personal consumption controls. One per user — see
@@ -148,6 +183,11 @@ export interface Viewer {
    * this" feedback). Both stop suggestions while ordering is random.
    */
   suppressedSuggestions: ReadonlySet<string>;
+  /**
+   * The viewer's own account is banned. Their session reads nothing but their
+   * restriction state (security review M2; SQL: visibility.viewer_reads_app).
+   */
+  banned: boolean;
 }
 
 export interface MediaItemContext {
@@ -169,6 +209,12 @@ export interface MediaItemContext {
    * space/membership relationship, never inferred from exposure alone.
    */
   isWithinViewersFamilySpace: boolean;
+  /**
+   * The parent post, comment or message is gone for everyone: removed by an
+   * admin, or deleted by its author under a legal hold. Hides the media from
+   * its uploader too (SQL: visibility.media_parent_live).
+   */
+  parentGone: boolean;
 }
 
 /**

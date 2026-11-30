@@ -10,3 +10,4 @@ export * from "./feed";
 export * from "./interactions";
 export * from "./comments";
 export * from "./compose";
+export * from "./account";

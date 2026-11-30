@@ -8,7 +8,7 @@ import type {
   PostContext,
   PostSourceKind,
 } from "@safeplace/visibility-policy";
-import { MEDIA_BUCKET, levelsFromRow, type LevelColumns } from "./media";
+import { MEDIA_BUCKET, SIGNED_URL_TTL_SECONDS, levelsFromRow, type LevelColumns } from "./media";
 
 /**
  * Feed read paths. Ordering is random, seeded once per feed visit (plan §2);
@@ -61,7 +61,7 @@ export function toMediaView(row: MediaRow): MediaView {
 export async function resolveMediaUrls(
   supabase: SupabaseClient,
   views: MediaView[],
-  expiresInSeconds = 3600
+  expiresInSeconds = SIGNED_URL_TTL_SECONDS
 ): Promise<MediaView[]> {
   const paths = views.flatMap((v) => (v.filtered || !v.storagePath ? [] : [v.storagePath]));
   if (paths.length === 0) return views;
@@ -476,5 +476,11 @@ export function postContextOf(item: PostItem): PostContext | null {
     status: "published",
     exposure: audiences as unknown as ContentExposure,
     sourceKind: item.sourceKind,
+    // shortcut: column lands in Phase 8 migration, wire it then
+    authorBanned: false,
+    // shortcut: column lands in Phase 8 migration, wire it then
+    removed: false,
+    // The feed returns only visible posts, so a kept-after-delete post never reaches here.
+    deletedByOwner: false,
   };
 }

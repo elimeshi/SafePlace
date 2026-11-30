@@ -24,6 +24,8 @@ create table auth.users (
   id uuid primary key default gen_random_uuid(),
   email text unique,
   raw_user_meta_data jsonb not null default '{}'::jsonb,
+  -- Server-set metadata (not user-editable). Staff accounts carry {"staff": true}.
+  raw_app_meta_data jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now()
 );
 
@@ -32,7 +34,9 @@ create table auth.users (
 -- exactly as PostgREST does for a real request.
 create or replace function auth.uid() returns uuid
   language sql stable
-  as $$ select nullif(current_setting('request.jwt.claims', true)::json ->> 'sub', '')::uuid $$;
+  -- nullif before the cast, as on Supabase: after a transaction-local claim
+  -- ends, the setting reads back as '' (not NULL), which is not valid json.
+  as $$ select nullif(nullif(current_setting('request.jwt.claims', true), '')::json ->> 'sub', '')::uuid $$;
 
 create or replace function auth.role() returns text
   language sql stable

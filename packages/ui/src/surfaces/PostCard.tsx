@@ -56,6 +56,7 @@ export interface PostCardProps {
   /** Hebrew defaults, prop-overridable per ADR 0007. */
   filteredLabel?: string;
   filteredHint?: string;
+  filteredIcon?: IconName;
   /** Replaces the <Image> (e.g. a local stand-in); still treated as "has media". */
   mediaSlot?: ReactNode;
   mediaHeight?: number;
@@ -91,6 +92,7 @@ export function PostCard({
   variant = "card",
   filteredLabel = contentCopy.filteredLabel,
   filteredHint = contentCopy.filteredHint,
+  filteredIcon,
   mediaSlot,
   mediaHeight = POST_MEDIA_HEIGHT,
   stateStrip,
@@ -177,7 +179,7 @@ export function PostCard({
         </View>
       ) : null}
       {mediaMode === "filtered" ? (
-        <FilteredMedia label={filteredLabel} hint={filteredHint} />
+        <FilteredMedia label={filteredLabel} hint={filteredHint} icon={filteredIcon} />
       ) : null}
 
       {stateStrip}

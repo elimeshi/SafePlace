@@ -3,7 +3,9 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
 import type { Comment, MediaView, ReportTargetType } from "@safeplace/api-client";
+import type { WriteAction } from "@safeplace/visibility-policy";
 import { feedbackCopy } from "@safeplace/ui";
+import { useRestriction } from "@/screens/restriction/context";
 import { postCopy } from "./copy";
 import type { OutgoingImage, PostBackend, ScreenData } from "./data";
 import {
@@ -78,6 +80,7 @@ export function usePostController(backend: PostBackend, postId: string, init: De
   const initReply = useRef(init.replyToCommentId);
 
   const flash = useCallback((message: string) => setToast(message), []);
+  const { handleWriteError } = useRestriction();
 
   const applyScreen = useCallback((data: ScreenData) => {
     setLoad({ status: "ready", data });
@@ -167,14 +170,15 @@ export function usePostController(backend: PostBackend, postId: string, init: De
   // --- actions ------------------------------------------------------------------------
 
   const guarded = useCallback(
-    async (fn: () => Promise<void>) => {
+    async (fn: () => Promise<void>, action?: WriteAction) => {
       try {
         await fn();
-      } catch {
-        flash(postCopy.toast.failed);
+      } catch (e) {
+        // An enforcement failure of a restricted write opens the blocked sheet instead of a generic error (plan §5.2).
+        if (!(action && (await handleWriteError(e, action)))) flash(postCopy.toast.failed);
       }
     },
-    [flash]
+    [flash, handleWriteError]
   );
 
   const toggleLike = () => {
@@ -227,7 +231,7 @@ export function usePostController(backend: PostBackend, postId: string, init: De
       setDraft("");
       setImage(null);
       setReplyTo(null);
-    });
+    }, "comment");
     setSending(false);
   };
 
@@ -268,7 +272,7 @@ export function usePostController(backend: PostBackend, postId: string, init: De
     await guarded(async () => {
       await backend.shareToGroup(postId, groupId);
       flash(postCopy.toast.shared);
-    });
+    }, "post");
   };
 
   const dismissNotice = (mediaId: string) => {

@@ -45,7 +45,7 @@ describe("compose", () => {
   });
 
   it("updateDraft patches only what was given", async () => {
-    const { client, calls } = mockClient();
+    const { client, calls } = mockClient(() => ({ data: [{ id: "d" }] }));
     await updateDraft(client, "d", { text: "x" });
     expect(opsOf(calls[0], "update")[0][0]).toEqual({ text: "x" });
   });
@@ -79,7 +79,7 @@ describe("compose", () => {
   });
 
   it("publishDraft / removeMedia / deleteDraft hit the right rows", async () => {
-    const { client, calls } = mockClient();
+    const { client, calls } = mockClient(() => ({ data: [{ id: "d" }] }));
     await publishDraft(client, "d");
     await removeMedia(client, "m");
     await deleteDraft(client, "d");
@@ -90,10 +90,16 @@ describe("compose", () => {
     await expect(publishDraft(bad.client, "d")).rejects.toThrow("cannot publish");
     await expect(removeMedia(bad.client, "m")).rejects.toThrow();
     await expect(deleteDraft(bad.client, "d")).rejects.toThrow();
+    // RLS filtering an update out (suspended author) returns no rows and no error: still a failure.
+    const none = mockClient(() => ({ data: [] }));
+    await expect(publishDraft(none.client, "d")).rejects.toThrow("row-level security");
+    await expect(updateDraft(none.client, "d", { text: "x" })).rejects.toThrow("row-level security");
   });
 
   it("shareToGroup runs draft -> audience -> publish, and discards the draft on failure", async () => {
-    const ok = mockClient((c) => (c.target === "from:posts" && c.ops[0][0] === "insert" ? { data: { id: "d" } } : {}));
+    const ok = mockClient((c) =>
+      c.target === "from:posts" && c.ops[0][0] === "insert" ? { data: { id: "d" } } : c.target === "from:posts" ? { data: [{ id: "d" }] } : {}
+    );
     expect(await shareToGroup(ok.client, { authorId: "u", quotedPostId: "q", groupId: "g" })).toEqual({ postId: "d" });
     expect(ok.calls.map((c) => `${c.target}:${c.ops[0][0]}`)).toEqual([
       "from:posts:insert", "from:post_audiences:delete", "from:post_audiences:insert", "from:posts:update",

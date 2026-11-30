@@ -5,10 +5,11 @@
  * the anti-abuse property, protecting a user from a coordinated reporting
  * campaign.
  *
- * public.reports is the client-writable submission surface; the moderator's
- * work list is moderation.review_queue. This suite is about the join between
- * them, which is what makes "report → human" real rather than a table nobody
- * reads.
+ * public.reports is the client-writable submission surface; the staff work
+ * lists are moderation.review_queue (media tasks) and moderation.conduct_cases
+ * (routing v2, plan §3.5). This suite is about the join between them, which is
+ * what makes "report → human" real rather than a table nobody reads. The full
+ * routing table is in report-routing-v2.test.ts.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../harness";
@@ -37,8 +38,8 @@ async function reportPost(category: string, note: string | null): Promise<void> 
   );
 }
 
-describe("a user report becomes a moderator's queue item", () => {
-  it("files the report with the reporter's own words and category", async () => {
+describe("a user report becomes staff work", () => {
+  it("files a contains_women report on media as a media task with the reporter's words", async () => {
     await reportPost("contains_women", "there is a woman in the third photo");
 
     const { rows } = await db.asService((q) =>
@@ -50,8 +51,11 @@ describe("a user report becomes a moderator's queue item", () => {
         reporter_note: string;
         report_category: string;
         subject_user_id: string;
+        media_item_id: string;
+        lane: string;
       }>(
-        `select reason, status, post_id, reporter_id, reporter_note, report_category, subject_user_id
+        `select reason, status, post_id, reporter_id, reporter_note, report_category, subject_user_id,
+                media_item_id, lane
            from moderation.review_queue
           where reason = 'user_report' and post_id = $1`,
         [publicPost.postId]
@@ -67,6 +71,8 @@ describe("a user report becomes a moderator's queue item", () => {
       report_category: "contains_women",
       // The moderator needs to know whose content this is (§4.2 context).
       subject_user_id: author.id,
+      media_item_id: publicPost.mediaId,
+      lane: "images",
     });
   });
 
@@ -88,11 +94,11 @@ describe("a user report becomes a moderator's queue item", () => {
   });
 
   it("queues every report separately — volume never becomes an automatic decision", async () => {
-    // Ten reports on one post produce ten queue items and zero actions taken.
+    // Ten reports on one post produce ten conduct cases and zero actions taken.
     const { rows: before } = await db.asService((q) =>
       q.query<{ n: string }>(
-        `select count(*) as n from moderation.review_queue
-          where reason = 'user_report' and post_id = $1`,
+        `select count(*) as n from moderation.conduct_cases
+          where kind = 'report' and post_id = $1`,
         [publicPost.postId]
       )
     );
@@ -101,8 +107,8 @@ describe("a user report becomes a moderator's queue item", () => {
     }
     const { rows: after } = await db.asService((q) =>
       q.query<{ n: string }>(
-        `select count(*) as n from moderation.review_queue
-          where reason = 'user_report' and post_id = $1`,
+        `select count(*) as n from moderation.conduct_cases
+          where kind = 'report' and post_id = $1`,
         [publicPost.postId]
       )
     );
@@ -114,7 +120,7 @@ describe("a user report becomes a moderator's queue item", () => {
     expect(actions).toHaveLength(0);
   });
 
-  it("routes a report about a user to the same queue", async () => {
+  it("routes a report about a user to a conduct case", async () => {
     await db.asUser(reporter.id, (q) =>
       q.query(
         `insert into public.reports (reporter_id, target_type, target_id, category)
@@ -123,17 +129,19 @@ describe("a user report becomes a moderator's queue item", () => {
       )
     );
     const { rows } = await db.asService((q) =>
-      q.query<{ reason: string; subject_user_id: string; post_id: string | null }>(
-        `select reason, subject_user_id, post_id from moderation.review_queue
-          where reason = 'user_report' and report_category = 'harassment'`
+      q.query<{ kind: string; lane: string; subject_user_id: string; post_id: string | null }>(
+        `select kind, lane, subject_user_id, post_id from moderation.conduct_cases
+          where report_category = 'harassment'`
       )
     );
-    expect(rows[0]).toMatchObject({ subject_user_id: author.id, post_id: null });
+    expect(rows[0]).toMatchObject({ kind: "report", lane: "standard", subject_user_id: author.id, post_id: null });
   });
 
-  it("a client still cannot see the queue it just fed", async () => {
-    await expect(
-      db.asUser(reporter.id, (q) => q.query(`select * from moderation.review_queue`))
-    ).rejects.toThrow(/permission denied|does not exist/i);
+  it("a client still cannot see the queues it just fed", async () => {
+    for (const table of ["review_queue", "conduct_cases"]) {
+      await expect(
+        db.asUser(reporter.id, (q) => q.query(`select * from moderation.${table}`))
+      ).rejects.toThrow(/permission denied|does not exist/i);
+    }
   });
 });

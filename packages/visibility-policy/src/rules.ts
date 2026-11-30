@@ -1,4 +1,5 @@
 import type {
+  AccountState,
   CommentContext,
   ContentAudience,
   ContentExposure,
@@ -13,6 +14,7 @@ import type {
   MediaItemContext,
   PostContext,
   Viewer,
+  WriteAction,
 } from "./types";
 import { CONTENT_GROUPS, DEFAULT_FILTER_SETTINGS } from "./types";
 
@@ -68,16 +70,26 @@ export function isAudienceSetValid(audiences: readonly ContentAudience[]): boole
  * filtered; this is exposure + blocks + draft state only. A draft is the
  * author's alone. Mute is deliberately absent: it only affects the feed
  * (postFeedPlacement) and comment display, never reachability.
+ *
+ * A banned author's post and a removed post are hidden from everyone, the
+ * author included: a ban hides the person's content until an appeal restores it.
  */
 export function canViewPost(viewer: Viewer, post: PostContext): boolean {
+  if (viewer.banned || post.authorBanned || post.removed || post.deletedByOwner) return false;
   if (post.status === "draft") return viewer.userId === post.authorId;
   if (viewer.blockedUsers.has(post.authorId)) return false;
   return viewerSatisfiesExposure(viewer, post.exposure);
 }
 
-/** A comment inherits its post's visibility; blocked and muted authors are hidden. */
+/**
+ * A comment inherits its post's visibility; blocked and muted authors are
+ * hidden, and banned or removed comments are hidden from everyone (as posts).
+ */
 export function canViewComment(viewer: Viewer, comment: CommentContext): boolean {
   return (
+    !comment.authorBanned &&
+    !comment.removed &&
+    !comment.deletedByOwner &&
     canViewPost(viewer, comment.post) &&
     !viewer.blockedUsers.has(comment.authorId) &&
     !viewer.mutedUsers.has(comment.authorId)
@@ -183,6 +195,9 @@ export function viewerSatisfiesClassification(
   isWithinViewersFamilySpace: boolean
 ): boolean {
   switch (media.classification) {
+    case "removed":
+      // Prohibited content: no setting, space or carve-out reaches it.
+      return false;
     case "unclassified":
     case "pending_review":
       // Fail CLOSED: nothing is known, or a human has not decided. No viewer
@@ -223,12 +238,35 @@ export function canViewMedia(
   // The uploader always sees their own content, regardless of classification,
   // exposure, or their own filter settings. This subsumes the frozen
   // (pending_review) uploader case that used to be a separate caller concern.
-  if (viewer.userId === media.uploaderId) return true;
+  // Removed media is the one exception: it is hidden from the uploader too
+  // (Phase 8 plan §2 fork 22). A banned viewer sees nothing, their own included,
+  // and media whose parent is gone is gone for its uploader too.
+  if (viewer.banned || media.parentGone) return false;
+  if (viewer.userId === media.uploaderId) return media.classification !== "removed";
 
   return (
     viewerSatisfiesExposure(viewer, media.exposure) &&
     viewerSatisfiesClassification(viewer, media, media.isWithinViewersFamilySpace)
   );
+}
+
+/**
+ * Whether the viewer may know a media item exists at all (SQL mirror: the
+ * media_select policy on media_items), given its parent is visible. Distinct
+ * from canViewMedia: a row withheld only by the viewer's filter stays visible
+ * so the client can render a placeholder. A frozen (pending_review) or removed
+ * item is the uploader's alone — they see "under review" / "the media was
+ * removed"; for everyone else it does not exist (Phase 8 plan §2 fork 22).
+ */
+export function isMediaRowVisible(
+  viewer: Viewer,
+  media: Pick<MediaItemContext, "classification" | "exposure" | "uploaderId" | "parentGone">
+): boolean {
+  if (viewer.banned || media.parentGone) return false;
+  if (viewer.userId === media.uploaderId) return true;
+  if (viewer.blockedUsers.has(media.uploaderId)) return false;
+  if (media.classification === "pending_review" || media.classification === "removed") return false;
+  return viewerSatisfiesExposure(viewer, media.exposure);
 }
 
 /**
@@ -239,11 +277,13 @@ export function canViewMedia(
  */
 export function canViewProfilePhoto(
   viewer: Viewer,
-  photo: { classification: MediaClassification; levels: ContentLevels | null; ownerId: string }
+  photo: { classification: MediaClassification; levels: ContentLevels | null; ownerId: string; ownerBanned: boolean }
 ): boolean {
+  // A banned profile is hidden from everyone, the owner included; a banned viewer sees no one's.
+  if (photo.ownerBanned || viewer.banned) return false;
   // The owner always sees their own profile photo (same principle as
-  // canViewMedia's uploader rule).
-  if (viewer.userId === photo.ownerId) return true;
+  // canViewMedia's uploader rule, including its `removed` exception).
+  if (viewer.userId === photo.ownerId) return photo.classification !== "removed";
   // Avatar opt-out lifts the sex group only (Eli, 2026-11-02), mirroring the Family Space exception.
   return viewerSatisfiesClassification(viewer, photo, /* lift sex */ !viewer.filterSettings.filterAppliesToAvatars);
 }
@@ -297,7 +337,8 @@ export type UploaderMediaState =
   | "processing" // queued or in flight — not yet visible to others
   | "under_review" // frozen for human moderation
   | "filtered_for_some_viewers" // some group at level ≥ 1 the uploader is told about
-  | "published";
+  | "published"
+  | "removed"; // a reviewer found it prohibited; hidden from everyone
 
 /**
  * Which groups the uploader is told about. Every group at level ≥ 1 — except
@@ -329,10 +370,21 @@ export function resolveUploaderMediaState(
       return "processing";
     case "pending_review":
       return "under_review";
+    case "removed":
+      return "removed";
     case "general":
     case "contains_women":
       return noticeGroupsFor(levels, uploaderGender).length > 0 ? "filtered_for_some_viewers" : "published";
   }
+}
+
+/**
+ * Whether the viewer may read counts at all (SQL: follower_count,
+ * following_count, group_member_count, family_space_member_count answer 0 or
+ * null otherwise). A banned session reads nothing (security review M2).
+ */
+export function canViewCounts(viewer: Viewer): boolean {
+  return !viewer.banned;
 }
 
 /**
@@ -341,5 +393,80 @@ export function resolveUploaderMediaState(
  * never a list: invariant #5). SQL mirror: `public.family_space_member_count`.
  */
 export function canViewFamilySpaceMemberCount(viewer: Viewer, spaceId: string): boolean {
-  return viewer.familySpaceMemberships.has(spaceId);
+  return canViewCounts(viewer) && viewer.familySpaceMemberships.has(spaceId);
+}
+
+/**
+ * Whether the viewer may see a profile at all (SQL: profiles_select). A banned
+ * profile is hidden from everyone, its owner included; a deleted one from
+ * everyone but its owner; a block hides it both ways.
+ */
+export function canViewProfile(
+  viewer: Viewer,
+  target: { userId: string; banned: boolean; deleted: boolean }
+): boolean {
+  if (viewer.banned || target.banned) return false;
+  if (viewer.userId === target.userId) return true;
+  return !target.deleted && !viewer.blockedUsers.has(target.userId);
+}
+
+/** What a visibility decision about a direct message needs to know. */
+export interface MessageContext {
+  senderId: string;
+  /** The two participants of its conversation. */
+  participants: readonly [string, string];
+  senderBanned: boolean;
+  /** `removed_at`: an admin removed it. */
+  removed: boolean;
+  /** Kept under a legal hold after its sender deleted it. */
+  deletedByOwner: boolean;
+}
+
+/**
+ * Whether the viewer may read a message (SQL: messages_select_participant +
+ * messages_hidden): participants only; a removed message, a kept one, and a
+ * banned sender's are hidden from both parties.
+ */
+export function canViewMessage(viewer: Viewer, message: MessageContext): boolean {
+  return (
+    !viewer.banned &&
+    message.participants.includes(viewer.userId) &&
+    !message.senderBanned &&
+    !message.removed &&
+    !message.deletedByOwner
+  );
+}
+
+/** Whether the viewer may read a message request: its two parties, unless the sender is banned. */
+export function canViewMessageRequest(
+  viewer: Viewer,
+  request: { senderId: string; recipientId: string; senderBanned: boolean }
+): boolean {
+  return (
+    !viewer.banned &&
+    (viewer.userId === request.senderId || viewer.userId === request.recipientId) &&
+    !request.senderBanned
+  );
+}
+
+/** What a suspension stops: creating and editing content, not browsing, interacting, reporting or appealing. */
+const SUSPENSION_BLOCKS: ReadonlySet<WriteAction> = new Set<WriteAction>([
+  "post",
+  "comment",
+  "message",
+  "message_request",
+  "profile_edit",
+  "media_upload",
+]);
+
+/**
+ * Whether an account may perform a write (Phase 8 plan §2 fork 16, §4.4; SQL
+ * mirror: visibility.account_write_allowed). A banned user may only appeal —
+ * the appeal form is the one door the banned screen leaves open.
+ */
+export function accountWriteAllowed(account: AccountState, action: WriteAction, now: Date): boolean {
+  if (account.status === "banned") return action === "appeal";
+  if (account.status === "inactive") return false;
+  const suspended = account.suspendedUntil !== null && account.suspendedUntil.getTime() > now.getTime();
+  return !(suspended && SUSPENSION_BLOCKS.has(action));
 }

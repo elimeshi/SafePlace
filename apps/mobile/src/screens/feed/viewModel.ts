@@ -61,6 +61,7 @@ export function primaryMedia(media: readonly MediaView[]): { filtered: boolean; 
 export interface CardProps {
   data: PostCardData;
   filtered: boolean;
+  removed: boolean;
   hasMedia: boolean;
   strip: StripKind | null;
   noticeGroups: ContentGroup[];
@@ -84,6 +85,8 @@ export function toCardProps(entry: FeedEntry, noticeDismissed: readonly string[]
       saved: item.stats?.viewerSaved ?? false,
     },
     filtered: m.filtered,
+    // The author's own removed media (state from visibility-policy via uploaderMedia).
+    removed: entry.uploaderMedia?.[0]?.state === "removed",
     hasMedia: m.hasMedia,
     strip: stripKindOf(entry, noticeDismissed),
     noticeGroups: noticeGroupsOf(entry),

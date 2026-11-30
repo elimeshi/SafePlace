@@ -65,6 +65,8 @@ export async function buildViewerContext(
     blockedUsers,
     mutedUsers,
     suppressedSuggestions,
+    // A banned profile is hidden from its owner too (RLS), so a profile that loaded is not banned.
+    banned: false,
   };
 }
 

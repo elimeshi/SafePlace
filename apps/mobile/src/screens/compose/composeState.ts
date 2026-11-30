@@ -58,6 +58,7 @@ export type ComposeAction =
   | { type: "noticeResolved"; appealed: boolean }
   | { type: "publishStart" }
   | { type: "publishFailed" }
+  | { type: "publishBlocked" }
   | { type: "error"; error: ComposeError }
   | { type: "dismissToast" };
 
@@ -112,6 +113,8 @@ export function composeReducer(s: ComposeState, a: ComposeAction): ComposeState 
       return { ...s, publishing: true, error: null };
     case "publishFailed":
       return { ...s, publishing: false, error: "publish" };
+    case "publishBlocked": // the blocked sheet explains it; no generic error
+      return { ...s, publishing: false };
     case "error":
       return { ...s, error: a.error };
     case "dismissToast":

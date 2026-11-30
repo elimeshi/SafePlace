@@ -280,13 +280,14 @@ session):
   - requires the caller's active claim;
   - returns the anonymized task (`reviewerTaskView`, §4.5);
   - returns `ai_levels` only when the AI-answer mode is `shown`.
-- `console.review_media_path(task_id, media_item_id)`:
-  - returns `storage_path` under an active claim;
-  - audit-logs a `media_open` row.
-  - A new `storage.objects` SELECT policy lets a staff caller sign a path only when
-    `visibility.can_sign_review_media(path)` holds (active claim on a task holding that
-    path; admin also acknowledged).
-  - Signed URL TTL is 60 s, set by the client and enforced again by the policy.
+- `console.review_media_ticket(task_id, media_item_id)` (ADR 0021 amendment
+  2026-11-28; replaces `review_media_path` and the storage signing policy):
+  - returns a 60-second ticket under an active claim on that media's task, never a
+    storage path (it names the uploader) or a signed URL (a bearer link);
+  - audit-logs a `review.media_open` row.
+  - The pipeline service's `GET /review/media?ticket=…` redeems it with the service role
+    (`moderation.redeem_review_media_ticket`: unexpired, holder still active, claim
+    still active) and streams the bytes with `no-store`; any failure is a 404.
 - `console.review_log_reveal(task_id, media_item_id, kind)`:
   - `kind` is `reveal` or `colour`;
   - best-effort UI telemetry for the audit log;
@@ -424,7 +425,7 @@ session):
 - **Pipeline:**
   - `complete_classification_job` and `fail_classification_job` set `lane` and
     `sla_due_at` on the tasks they file.
-  - `find_resolved_by_hash` ignores `removed` sources.
+  - ~~`find_resolved_by_hash` ignores `removed` sources.~~ (superseded 2026-11-28: `find_resolved_by_hash` matches `removed` sources and prefers them, so a re-upload of removed bytes stays removed; migration `20261122100350_enforcement_hardening` M5).
   - The dedupe copy of a decided item copies the reviewer's levels; that already holds,
     since the source row carries them.
 - **Scheduled** (pg_cron when present, guarded as in `20261020130100`):
@@ -512,16 +513,19 @@ so no existing policy is rewritten):
 ### 5.1 `apps/moderation-console` (ADR 0021)
 
 - **Stack:**
-  - Vite + React 18 + React DOM, TypeScript strict, React Router.
+  - Vite + React 19.1 + React DOM, TypeScript strict, React Router. (Planned as React
+    18; built on 19.1, the workspace React version shared with the mobile app.)
   - `@supabase/supabase-js` with `persistSession`; the MFA calls are `mfa.enroll`,
     `challenge` and `verify`.
   - `dir="rtl" lang="he"` on `<html>`.
 - **Reuse:** `@safeplace/design-tokens` (CSS variables generated from it),
   `@safeplace/shared-types`, `@safeplace/visibility-policy` (the staff rules, for UI
   defence-in-depth).
-- **New package `@safeplace/console-client`:** typed wrappers over the `console.*`
-  RPCs, the same pattern as `api-client`. Kept separate so the mobile app never
-  bundles staff calls.
+- **Typed RPC wrappers** live in the console itself:
+  `apps/moderation-console/src/api/{session,review,admin}.ts`. This is a lead decision
+  of 2026-11-28; the planned `@safeplace/console-client` package was dropped. The
+  mobile app never imports the console app, so staff calls never reach the phone
+  bundle. The phone's account calls are in `api-client` (`account.ts`).
 - **Components** are ported from `design-reference/components` (DOM already): Button,
   TextField, Checkbox, Toggle, Avatar (initials only, no avatar images in the console),
   Icon (Lucide).
@@ -537,7 +541,9 @@ so no existing policy is rewritten):
   - 8b: `/admin/reviewers`, `/admin/classifier`, `/admin/settings`, `/admin/staff`.
   - A reviewer hitting `/admin/*` gets the "no access" screen. The server refuses anyway.
 - **Media handling in the browser:**
-  - fetch a signed URL only for the claimed task;
+  - fetch media only for the claimed task, via a 60-second ticket
+    (`console.review_media_ticket`) and the pipeline's `GET /review/media` proxy;
+    never a storage path or a signed URL (ADR 0021 amendment 2026-11-28);
   - render in a `<canvas>` or `<img>` with CSS `filter: blur(28px) grayscale(1)` until
     revealed;
   - `draggable=false`, the context menu is blocked, `Cache-Control` honoured;
@@ -688,10 +694,10 @@ so no existing policy is rewritten):
    - policy rules (§4.5) with unit tests, then SQL mirrors, then parity;
    - `/visibility-audit` on every changed read path (posts, comments, profiles,
      media_items_visible, storage) and on every `console.*` RPC.
-3. **Pipeline touch-ups:** lane and SLA on filed tasks; dedupe ignores `removed`; the
+3. **Pipeline touch-ups:** lane and SLA on filed tasks; dedupe keeps `removed` bytes removed; the
    `bootstrap-staff` script; `purge_removed_media`.
-4. **`@safeplace/console-client`** with tests against PGlite through
-   `supabase-adapter`, as `api-client` does.
+4. **Console RPC wrappers** (`apps/moderation-console/src/api/*`, no separate
+   package, §5.1) with contract tests against PGlite through `supabase-adapter`.
 5. **`apps/moderation-console`:**
    - scaffold, tokens as CSS vars, ported components, copy modules;
    - login + MFA;
@@ -841,3 +847,29 @@ engineering.
   - Groups, Family Spaces, gender change and account deletion stay later.
   - Production plumbing becomes its own short non-design step before the pilot.
 - `phase-8-admin` docs fast-forwarded into `main` with Eli's approval.
+
+### 2026-11-28 — 8a in progress (resume point)
+
+Execution follows `docs/plans/phase-8a-tasks.md` with subagent-driven development: one
+implementer per task, then review.
+
+**Done and pushed:**
+
+| Task | Commit(s) | Result |
+|---|---|---|
+| 0 | `659d17b` | ADRs 0020–0025; legal #29–32; backlog |
+| 1–2 | `59825ec`, `de99611` | visibility-policy (167 tests) |
+| 3–5 | `caf9e6f`, `e1b1615`, `b369153`, `df108b9` | staff identity, enforcement, follow-ups |
+| 6 | `b65d68a` | moderation tables, routing v2, SLA with pauses, audit log, purges |
+
+**Tests:** db-testing 648; the whole workspace is green.
+
+**Security review of tasks 3–5:** 1 high, 6 medium, 7 low. No escalation to staff, and
+no user can clear their own penalty. All findings are queued as **Task 6b** in the task
+plan, together with Task 6's two concerns. Do 6b next, then Tasks 7–16.
+
+**Claude's calls to confirm with Eli in the final report:**
+- a banned sender's messages are hidden;
+- a suspended user cannot *create* a group or Family Space;
+- conduct cases keep a text snapshot of deleted content during the hold;
+- a `dangerous_content` report on a user goes to the urgent lane.

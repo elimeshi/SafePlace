@@ -1,16 +1,17 @@
 /**
  * The expected-decision oracle for the parity suite. It computes what a viewer
- * SHOULD be able to see purely from @safeplace/visibility-policy (+ the two
- * DB-layer concerns the policy package deliberately doesn't model: blocks, and
- * the documented uploader-sees-own-frozen carve-out). The DB is then asserted
+ * SHOULD be able to see purely from @safeplace/visibility-policy (+ the one
+ * DB-layer concern the policy package deliberately doesn't model for avatars:
+ * blocks hide the whole profile). The DB is then asserted
  * to agree. If these two ever diverge, one of them has an enforcement bug.
  */
 import {
   canViewMedia,
   canViewPost,
+  canViewProfile,
   canViewProfilePhoto,
+  isMediaRowVisible,
   viewerSatisfiesAudience,
-  viewerSatisfiesExposure,
   type ContentAudience,
   type PostContext,
   type Viewer,
@@ -29,6 +30,9 @@ export function postContextOf(p: PostFixture): PostContext {
     status: p.status,
     exposure: p.exposure,
     sourceKind: p.sourceKind,
+    authorBanned: USER_BY_ID.get(p.authorId)?.banned ?? false,
+    removed: p.removed ?? false,
+    deletedByOwner: false,
   };
 }
 
@@ -55,11 +59,8 @@ export function viewerOf(u: UserFixture): Viewer {
     ),
     mutedUsers: new Set(u.mutes ?? []),
     suppressedSuggestions: new Set(u.suppressed ?? []),
+    banned: u.banned ?? false,
   };
-}
-
-export function isBlockedBetween(a: string, b: string): boolean {
-  return BLOCKS.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
 }
 
 export interface ExpectedMedia {
@@ -73,34 +74,16 @@ export interface ExpectedMedia {
 
 export function expectedMedia(u: UserFixture, m: MediaFixture): ExpectedMedia {
   const v = viewerOf(u);
-
-  // The uploader always sees their own content — row present, real URL served,
-  // for any classification. (No self-block is possible.)
-  if (m.uploaderId === u.id) {
-    return { rowPresent: true, contentVisible: true, isFiltered: false };
-  }
-
-  if (isBlockedBetween(u.id, m.uploaderId)) {
-    return { rowPresent: false, contentVisible: false, isFiltered: false };
-  }
-
-  const isWithinFamilySpace =
-    m.familySpaceId !== null && v.familySpaceMemberships.has(m.familySpaceId);
-  const exposureOk = viewerSatisfiesExposure(v, m.exposure);
-
-  // A non-uploader can KNOW the media exists only when exposure passes and it's
-  // not frozen (pending_review is uploader-only).
-  const rowPresent = exposureOk && m.classification !== "pending_review";
-  const contentVisible =
-    rowPresent &&
-    canViewMedia(v, {
-      classification: m.classification,
-      levels: m.levels,
-      exposure: m.exposure,
-      isWithinViewersFamilySpace: isWithinFamilySpace,
-      uploaderId: m.uploaderId,
-    });
-
+  const media = {
+    classification: m.classification,
+    levels: m.levels,
+    exposure: m.exposure,
+    isWithinViewersFamilySpace: m.familySpaceId !== null && v.familySpaceMemberships.has(m.familySpaceId),
+    uploaderId: m.uploaderId,
+    parentGone: false,
+  };
+  const rowPresent = isMediaRowVisible(v, media);
+  const contentVisible = rowPresent && canViewMedia(v, media);
   return { rowPresent, contentVisible, isFiltered: rowPresent && !contentVisible };
 }
 
@@ -115,8 +98,7 @@ export function expectedAvatar(
   viewer: UserFixture,
   target: UserFixture
 ): ExpectedAvatar {
-  const profileVisible =
-    viewer.id === target.id || !isBlockedBetween(viewer.id, target.id);
+  const profileVisible = canViewProfile(viewerOf(viewer), { userId: target.id, banned: target.banned ?? false, deleted: false });
   // No avatar at all: nothing to withhold (avatar_permitted(null) = true).
   const avatar = target.avatar ?? {
     classification: "general" as const,
@@ -130,6 +112,7 @@ export function expectedAvatar(
       // The avatar's owner is the profile it belongs to — canViewProfilePhoto
       // grants the owner their own photo.
       ownerId: target.id,
+      ownerBanned: target.banned ?? false,
     });
   return { profileVisible, avatarVisible };
 }
