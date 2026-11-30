@@ -975,3 +975,17 @@ until re-rendered.
   images until refresh — add an `onError` re-sign in Phase 5a.
 - Nothing has run against a real Supabase project; staff auth/MFA and the invite link
   are fixture-tested only.
+
+### 2026-11-30 — Eli's answers to the 8a questions (applied in `4ae420d`)
+
+- **Hosted:** 8a's 12 migrations applied by the Phase 5a session (Eli's approval); `20261130110000_phase8_eli_answers` applied by this session. `moderation.sla_pauses` seeded: 55 windows, next 12 months.
+- **SLA pauses:** hebcal Jerusalem defaults; days as built.
+- **Staff account:** Eli chose a separate email for the senior-admin staff login (kept out of the repo).
+- **Reviewers:** message text and the reporter note stay hidden on message tasks; the screen says the text is hidden. Comment labels name where the post is. Hold-to-reveal stays 1 s.
+- **Penalties:** reduce as built (strike carries over, time served, one step down, no second appeal). **Every** permanent ban needs the typed-name confirm (changed). Dangerous misinformation: warning, 24 h or 7 d.
+- **Admins** do not see the text of unsent messages (changed).
+- **Confirmed:** restored image → admin re-judges the penalty; legal hold → the user's delete looks done, content kept; Claude's four earlier calls.
+- **Screens:** blocked sheet keeps the penalty details under "appeal received" (changed); banned screen after a turned-down appeal says "הערעור נדחה" (changed); 8b menu hidden until 8b (changed); "new case" button waits for 8b; all not-in-lab copy accepted as written.
+- **Defaults kept (not asked):** no AI feedback after a prohibited verdict; an upheld appeal shows "—" in review history; notes only on a taken case; queue/history list a comment as "תגובה" (the task page names the place). Three lab PNGs still show the old weekday. The mobile image re-sign gap is fixed (`b171cd4`).
+
+**Eli's remaining steps:** exposed schemas include `console` and `moderation`; Auth Redirect URLs add `http://localhost:5173/login/set-password` (and the deployed console URL later); run `bootstrap-staff` with the service-role key; remove the plaintext password comment from `apps/mobile/.env.local` and rotate it; merge `phase-8-admin`.
