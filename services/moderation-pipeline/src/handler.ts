@@ -86,6 +86,7 @@ export function resolveClassifierFromEnv(
           modelId: escalationModelId,
           onUsage: onUsage(escalationModelId),
         }),
+        secondaryModelId: escalationModelId,
         thresholds,
         onEscalate: (e) =>
           logger.log({ event: "escalated", mediaItemId: e.mediaItemId, groups: e.groups }),

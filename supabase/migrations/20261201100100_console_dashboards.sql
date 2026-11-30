@@ -19,13 +19,121 @@
 -- audit entry; "agreement with the AI" counts only decisions made without
 -- seeing the AI's answer (blind and blind_then_feedback).
 --
--- Not stored, so not shown (open question in the 8b report): which uploads the
--- escalation model re-asked (the score row records the primary model only) and
--- token usage (cost is an estimate: model calls × moderation_config.price_per_1k).
+-- Escalation (lead decision, 8b): the score row now records the escalation
+-- model's id when the pipeline re-asked it (ADR 0018 §6), so the classifier
+-- screen counts escalations and the cost estimate counts their calls. Token
+-- usage is still not stored: cost is model calls × moderation_config.price_per_1k,
+-- seeded for the primary model from the Phase F eval ($0.164 per 1,000 Haiku 5.5
+-- images, docs/plans/classifier-cascade.md); a model without a price is
+-- reported as unpriced calls.
 --
 -- Days are Jerusalem calendar days. A range of N days runs from midnight
 -- N-1 days ago to now.
 -- ============================================================================
+
+-- --- escalation on the score row ---------------------------------------------------
+alter table moderation.classification_scores add column escalated_model_id text;
+comment on column moderation.classification_scores.escalated_model_id is
+  'The escalation model that re-asked the primary''s undecided groups (ADR 0018 §6); null when not escalated.';
+
+update moderation.moderation_config
+   set price_per_1k = jsonb_build_object('claude-haiku-5-5', 0.164) || price_per_1k;
+
+-- 20261122100350_enforcement_hardening.sql body (the latest definition) plus
+-- p_escalated_model_id written to the score row. Dropped and re-created: a
+-- second overload would make the pipeline's named-argument call ambiguous.
+drop function moderation.complete_classification_job(
+  uuid, public.media_classification, text, text, text, numeric, numeric, jsonb, moderation.review_reason, jsonb, text, text);
+
+create function moderation.complete_classification_job(
+  p_media_item_id uuid,
+  p_classification public.media_classification,
+  p_provider text,
+  p_model_id text,
+  p_verdict text,
+  p_confidence numeric,
+  p_woman_probability numeric,
+  p_levels jsonb,
+  p_review_reason moderation.review_reason default null,
+  p_ai_levels jsonb default null,
+  p_content_sha256 text default null,
+  p_content_dhash text default null,
+  p_escalated_model_id text default null
+) returns void language plpgsql set search_path = '' as $$
+declare
+  v_transitioned integer;
+  v_updated integer;
+begin
+  update moderation.classification_jobs
+     set state = 'done',
+         locked_at = null,
+         locked_by = null,
+         last_error = null,
+         updated_at = now()
+   where media_item_id = p_media_item_id
+     and state <> 'done';
+  get diagnostics v_transitioned = row_count;
+  if v_transitioned = 0 then
+    return;  -- already completed; a replay must not re-decide anything
+  end if;
+
+  if p_classification in ('general', 'contains_women') and p_levels is null then
+    raise exception 'a resolved classification must carry levels';
+  end if;
+
+  update public.media_items
+     set classification   = p_classification,
+         classified_at    = now(),
+         sex_level        = (p_levels->>'sex')::smallint,
+         violence_level   = (p_levels->>'violence')::smallint,
+         religion_level   = (p_levels->>'religion')::smallint,
+         addictions_level = (p_levels->>'addictions')::smallint,
+         content_sha256   = p_content_sha256,
+         content_dhash    = p_content_dhash
+   where id = p_media_item_id
+     and classification = 'unclassified';
+  get diagnostics v_updated = row_count;
+
+  if p_classification = 'removed' and v_updated > 0 then
+    insert into moderation.media_decisions (
+      media_item_id, reviewer_id, levels, prohibited_group, previous_classification, propagated_from
+    )
+    select p_media_item_id, d.reviewer_id, d.levels, d.prohibited_group, 'unclassified', d.id
+      from moderation.media_decisions d
+     where p_provider = 'dedupe'
+       and d.media_item_id = substring(p_model_id from '^copy:(.+)$')::uuid
+     order by d.created_at desc
+     limit 1;
+    if not found then
+      raise exception 'removed is only copied from a decided source';
+    end if;
+  end if;
+
+  insert into moderation.classification_scores (
+    media_item_id, provider, model_id, verdict, confidence,
+    woman_probability, resolved_classification, levels, escalated_model_id
+  ) values (
+    p_media_item_id, p_provider, p_model_id, p_verdict, p_confidence,
+    p_woman_probability, p_classification, coalesce(p_levels, p_ai_levels), nullif(btrim(p_escalated_model_id), '')
+  );
+
+  if p_classification = 'pending_review' then
+    insert into moderation.review_queue (media_item_id, reason, ai_levels, post_id, comment_id, message_id, subject_user_id)
+    select p_media_item_id, coalesce(p_review_reason, 'ai_medium_confidence'), p_ai_levels,
+           m.post_id, m.comment_id, m.message_id, m.uploader_id
+      from public.media_items m
+     where m.id = p_media_item_id
+    on conflict do nothing;
+  end if;
+end;
+$$;
+
+revoke all on function moderation.complete_classification_job(
+  uuid, public.media_classification, text, text, text, numeric, numeric, jsonb, moderation.review_reason, jsonb, text, text, text)
+  from public, anon, authenticated;
+grant execute on function moderation.complete_classification_job(
+  uuid, public.media_classification, text, text, text, numeric, numeric, jsonb, moderation.review_reason, jsonb, text, text, text)
+  to service_role;
 
 -- --- SLA state with pauses (SQL mirror of slaState in visibility-policy) -------
 -- Working seconds in [from, to): wall time minus the union of the pause windows.
@@ -144,11 +252,17 @@ begin
     select d::date as day
       from generate_series(v_from at time zone 'Asia/Jerusalem', v_now at time zone 'Asia/Jerusalem', interval '1 day') d
   ), calls as (
-    select s.model_id, count(*) as n, (k.price_per_1k ->> s.model_id)::numeric as price
-      from moderation.classification_scores s
+    -- One primary call per model-classified upload, plus one escalation call when re-asked.
+    select x.model, x.escalation, count(*) as n, (k.price_per_1k ->> x.model)::numeric as price
+      from (select s.model_id as model, false as escalation
+              from moderation.classification_scores s
+             where s.created_at >= v_month and s.provider <> 'dedupe' and s.verdict in ('levels', 'refused')
+            union all
+            select s.escalated_model_id, true
+              from moderation.classification_scores s
+             where s.created_at >= v_month and s.escalated_model_id is not null) x
      cross join moderation.moderation_config k
-     where s.created_at >= v_month and s.provider <> 'dedupe' and s.verdict in ('levels', 'refused')
-     group by s.model_id, k.price_per_1k
+     group by x.model, x.escalation, k.price_per_1k
   )
   select jsonb_build_object(
     'now', v_now,
@@ -170,11 +284,12 @@ begin
                'reports', coalesce((select x.n from platform x where x.day = d.day and x.k = 'reports'), 0)
              ) order by d.day)
         from days d),
-    -- usd is null while a model in use has no price (a partial sum would mislead).
+    -- usd covers priced calls only; `unpriced` counts the calls of models without a price.
     'cost', (select jsonb_build_object(
-               'calls', coalesce(sum(c.n), 0),
-               'usd', case when count(*) = 0 then 0
-                           when bool_and(c.price is not null) then round(sum(c.n * c.price) / 1000, 2) end)
+               'calls', coalesce(sum(c.n) filter (where not c.escalation), 0),
+               'escalations', coalesce(sum(c.n) filter (where c.escalation), 0),
+               'usd', coalesce(round(sum(c.n * c.price) / 1000, 2), 0),
+               'unpriced', coalesce(sum(c.n) filter (where c.price is null), 0))
                from calls c)
   ) into v;
   return v;
@@ -281,7 +396,7 @@ begin
     'human', (select count(*) from s where s.resolved_classification = 'pending_review'),
     'dedupe', (select count(*) from s where s.provider = 'dedupe'),
     'refused', (select count(*) from s where s.verdict = 'refused'),
-    'escalated', null,
+    'escalated', (select count(*) from s where s.escalated_model_id is not null),
     'median_latency_s', (select round(percentile_cont(0.5) within group (order by extract(epoch from s.created_at - s.job_at))::numeric, 2)
                            from s where s.job_at is not null),
     'groups', coalesce((select jsonb_object_agg(g.grp, g.j) from g), '{}')
@@ -305,7 +420,8 @@ begin
                            jsonb_build_object('before', p_before, 'limit', p_limit), null);
   return query
   select s.created_at, s.media_item_id, s.provider,
-         case when s.provider = 'dedupe' then null else s.model_id end,
+         -- The model whose answer decided: the escalation model when it was asked.
+         case when s.provider = 'dedupe' then null else coalesce(s.escalated_model_id, s.model_id) end,
          case when s.provider = 'dedupe' then substring(s.model_id from '^copy:([0-9a-f-]{36})$')::uuid end,
          s.verdict, s.confidence::float8, s.levels, s.resolved_classification,
          (extract(epoch from s.created_at - j.created_at) * 1000)::int

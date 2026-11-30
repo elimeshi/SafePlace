@@ -1,7 +1,6 @@
 /**
  * Dev-only dashboard data (`?fixture=aDashboard|aReviewers|aClassifier`): the
- * lab's sample numbers. Reviewer names are the lab's fictional staff. The
- * escalation rate stays null, as the real API returns it (not recorded).
+ * lab's sample numbers. Reviewer names are the lab's fictional staff.
  */
 import type { CaseLane } from "../api/admin";
 import type { ClassificationLogRow, DashApi, DashDay, DashOps } from "../api/dash";
@@ -45,7 +44,7 @@ const OPS: () => DashOps = () => ({
   worker_lag_s: 48,
   users: 3482,
   days: days(),
-  cost: { calls: 4210, usd: 4.8 },
+  cost: { calls: 4210, escalations: 261, usd: 4.8, unpriced: 0 },
 });
 
 const reviewer = (id: number, name: string, h: number, n: number, skips: number, agree: number, changed: number, prohibited: number) => ({
@@ -97,7 +96,7 @@ export function fixtureDashApi(name: string): DashApi {
       human: 131,
       dedupe: 758,
       refused: 8,
-      escalated: null,
+      escalated: 261,
       median_latency_s: 2.4,
       groups: {
         sex: { n: 10000, l0: 7100, l12: 2700, uncertain: 160, l3: 10 },

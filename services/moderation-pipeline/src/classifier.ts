@@ -36,9 +36,10 @@ export type ClassifierVerdicts = Record<ContentGroup, GroupVerdict>;
  * the image at all. A refusal is information ("it saw something it will not
  * talk about"), never a transport error, so it is a value here, not a throw.
  */
+/** `escalatedTo`: the escalation model's id when it was asked too (ADR 0018 §6), recorded on the score row. */
 export type ClassifierOutput =
-  | { kind: "verdicts"; groups: ClassifierVerdicts }
-  | { kind: "refused" };
+  | { kind: "verdicts"; groups: ClassifierVerdicts; escalatedTo?: string }
+  | { kind: "refused"; escalatedTo?: string };
 
 export const UNCERTAIN_VERDICT: GroupVerdict = { level: "uncertain", confidence: 0 };
 

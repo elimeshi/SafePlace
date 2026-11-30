@@ -31,9 +31,12 @@ beforeAll(async () => {
   for (const id of m) {
     await raw(`insert into public.media_items (id, post_id, uploader_id, storage_path) values ($1, $2, $3, $4)`, [id, post, uploader, `media/${id}`]);
   }
-  // m0 general, m1 a dedupe copy of m0, m2 refused (urgent task), m3 uncertain (images task); m4, m5 still queued.
+  // m0 general, m1 a dedupe copy of m0, m2 refused (urgent task), m3 uncertain after escalation (images task);
+  // m4, m5 still queued.
   const done = (id: string, cls: string, provider: string, model: string, verdict: string, conf: number, levels: J | null, reason: string | null, ai: J | null) =>
-    raw(`select moderation.complete_classification_job($1, $2, $3, $4, $5, $6, 0, $7, $8, $9)`, [id, cls, provider, model, verdict, conf, levels, reason, ai]);
+    raw(`select moderation.complete_classification_job($1, $2, $3, $4, $5, $6, 0, $7, $8, $9, null, null, $10)`, [
+      id, cls, provider, model, verdict, conf, levels, reason, ai, id === m[3] ? "claude-sonnet-5-5" : null,
+    ]);
   await done(m[0]!, "general", "anthropic", "claude-haiku-5-5", "levels", 0.97, ZERO, null, null);
   await done(m[1]!, "general", "dedupe", `copy:${m[0]}`, "duplicate", 1, ZERO, null, null);
   await done(m[2]!, "pending_review", "anthropic", "claude-haiku-5-5", "refused", 0, null, "ai_refusal", null);
@@ -89,7 +92,6 @@ beforeAll(async () => {
   for (const action of ["review.claim", "review.decide", "review.enter"]) {
     await raw(`select moderation.audit($1, 'reviewer', $2, null, null, null, null)`, [STAFF.reviewer, action]);
   }
-  await raw(`update moderation.moderation_config set price_per_1k = '{"claude-haiku-5-5": 1000}'`);
 });
 afterAll(async () => {
   await db.close();
@@ -124,8 +126,15 @@ describe("aggregates", () => {
     const sla = (l: string) => [sum(o.days, (d) => d.sla[l]?.[0] ?? 0), sum(o.days, (d) => d.sla[l]?.[1] ?? 0)];
     expect([sla("urgent"), sla("images"), sla("standard"), sla("appeals")]).toEqual([[0, 1], [2, 2], [0, 1], [0, 0]]);
     expect([o.users, sum(o.days, (d) => d.signups), sum(o.days, (d) => d.posts), sum(o.days, (d) => d.reports)]).toEqual([1, 1, 1, 0]);
-    expect(o.cost).toEqual({ calls: 3, usd: 3 }); // dedupe makes no model call
     expect(o.worker_lag_s).toBeGreaterThanOrEqual(0);
+  });
+
+  it("cost: primary calls at the seeded eval price, escalation calls counted unpriced", async () => {
+    const [k] = await raw(`select price_per_1k from moderation.moderation_config`);
+    expect(k!.price_per_1k).toEqual({ "claude-haiku-5-5": 0.164 });
+    await raw(`update moderation.moderation_config set price_per_1k = '{"claude-haiku-5-5": 1000}'`);
+    // Dedupe makes no model call; the escalation model (sonnet) has no price.
+    expect((await call(STAFF.admin, "dash_ops()")).cost).toEqual({ calls: 3, escalations: 1, usd: 3, unpriced: 1 });
   });
 
   it("dash_reviewers: passive numbers per reviewer, copies excluded, agreement only when blind", async () => {
@@ -139,7 +148,7 @@ describe("aggregates", () => {
 
   it("dash_classifier: counts per outcome and per group level", async () => {
     const c = await call(STAFF.admin, "dash_classifier(1)");
-    expect(c).toMatchObject({ total: 4, human: 2, dedupe: 1, refused: 1, escalated: null });
+    expect(c).toMatchObject({ total: 4, human: 2, dedupe: 1, refused: 1, escalated: 1 });
     expect(c.groups.sex).toEqual({ n: 3, l0: 2, l12: 0, uncertain: 1, l3: 0 });
     expect(c.groups.violence).toMatchObject({ n: 3, l0: 3 });
     expect(c.median_latency_s).toBeGreaterThanOrEqual(0);
@@ -154,6 +163,7 @@ describe("aggregates", () => {
     const dup = rows.find((x) => x.provider === "dedupe")!;
     expect([dup.copy_of, dup.model_id, dup.media_item_id]).toEqual([m[0], null, m[1]]);
     expect(rows.find((x) => x.media_item_id === m[0])!.confidence).toBe(0.97);
+    expect(rows.find((x) => x.media_item_id === m[3])!.model_id).toBe("claude-sonnet-5-5"); // the model that decided
   });
 });
 

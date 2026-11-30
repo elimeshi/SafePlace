@@ -11,6 +11,8 @@ import type { ClassifierInput, ClassifierOutput, ClassifierProvider, ContentGrou
 export interface EscalatingClassifierOptions {
   primary: ClassifierProvider;
   secondary: ClassifierProvider;
+  /** Recorded on escalated answers (the score row's escalated_model_id). */
+  secondaryModelId?: string;
   thresholds: ClassificationThresholds;
   onEscalate?: (event: { mediaItemId: string; groups: ContentGroup[] }) => void;
 }
@@ -28,11 +30,12 @@ export function createEscalatingClassifier(options: EscalatingClassifierOptions)
 
       options.onEscalate?.({ mediaItemId: input.mediaItemId, groups: undecided });
       const second = await options.secondary.classify(input);
-      if (second.kind === "refused") return second;
+      const escalatedTo = options.secondaryModelId ?? options.secondary.name;
+      if (second.kind === "refused") return { kind: "refused", escalatedTo };
 
       const groups = { ...first.groups };
       for (const g of undecided) groups[g] = second.groups[g];
-      return { kind: "verdicts", groups };
+      return { kind: "verdicts", groups, escalatedTo };
     },
   };
 }

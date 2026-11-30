@@ -197,7 +197,11 @@ export function DashboardPage() {
           <Tile label={platform("signups")} value={num(counts.signups)} />
           <Tile label={platform("posts")} value={num(counts.posts)} />
           <Tile label={platform("reports")} value={num(counts.reports)} />
-          <Tile label={o.cost} value={ops.cost.usd === null ? "—" : `$${ops.cost.usd.toFixed(2)}`} note={o.costNote(num(ops.cost.calls))} />
+          <Tile
+            label={o.cost}
+            value={ops.cost.usd === 0 && ops.cost.unpriced > 0 ? "—" : `$${ops.cost.usd.toFixed(2)}`}
+            note={ops.cost.unpriced > 0 ? o.costUnpriced(num(ops.cost.unpriced)) : o.costNote(num(ops.cost.calls), num(ops.cost.escalations))}
+          />
         </div>
       </>
     );
@@ -282,7 +286,7 @@ export function ClassifierPage() {
           <>
             <div className="c-tiles" style={{ gridTemplateColumns: "repeat(5,1fr)" }}>
               <Tile label={k.classified} value={num(stats.total)} />
-              <Tile label={k.escalated} value={stats.escalated === null ? "—" : pct(share(stats.escalated, stats.total))} note={stats.escalated === null && k.escalatedNote} />
+              <Tile label={k.escalated} value={pct(share(stats.escalated, stats.total))} />
               <Tile label={k.human} value={pct(share(stats.human, stats.total))} />
               <Tile label={k.dedupe} value={pct(share(stats.dedupe, stats.total))} />
               <Tile label={k.latency} value={dur(stats.median_latency_s)} />

@@ -56,6 +56,8 @@ export interface CompletedClassification {
   aiLevels: Record<ContentGroup, number | "uncertain"> | null;
   contentSha256: string | null;
   contentDhash: string | null;
+  /** The escalation model's id when it answered too; null or absent otherwise. */
+  escalatedModelId?: string | null;
 }
 
 /**
@@ -237,6 +239,7 @@ async function processJob(
       aiLevels,
       contentSha256: hashes.sha256,
       contentDhash: hashes.dhash,
+      escalatedModelId: output.escalatedTo ?? null,
     });
 
     deps.logger?.log({

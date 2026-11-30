@@ -31,8 +31,11 @@ export interface DashOps {
   users: number;
   /** The last 30 days, oldest first. */
   days: DashDay[];
-  /** This month; usd is null while a model in use has no price (moderation_config.price_per_1k). */
-  cost: { calls: number; usd: number | null };
+  /**
+   * This month: primary calls and escalation calls; usd covers priced calls only
+   * (moderation_config.price_per_1k), `unpriced` counts the calls of models without a price.
+   */
+  cost: { calls: number; escalations: number; usd: number; unpriced: number };
 }
 
 export interface ReviewerStats {
@@ -64,8 +67,8 @@ export interface DashClassifier {
   human: number;
   dedupe: number;
   refused: number;
-  /** Not stored by the pipeline: always null for now. */
-  escalated: number | null;
+  /** Uploads the escalation model re-asked. */
+  escalated: number;
   median_latency_s: number | null;
   groups: Partial<Record<ContentGroup, GroupCounts>>;
 }

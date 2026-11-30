@@ -216,6 +216,7 @@ export function createSupabaseJobStore(supabase: SupabaseClient): JobStore {
           p_ai_levels: result.aiLevels,
           p_content_sha256: result.contentSha256,
           p_content_dhash: result.contentDhash,
+          p_escalated_model_id: result.escalatedModelId ?? null,
         });
       if (error) throw new Error(`complete: ${error.message}`);
     },

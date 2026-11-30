@@ -532,8 +532,9 @@ export const dashCopy = {
       reports: (r: string) => `דיווחים · ${r}`,
     },
     cost: "עלות מסווג החודש (הערכה)",
-    /** Not in the lab (lab: "Haiku 5.5 + הסלמה"): escalation calls are not recorded, so not counted. */
-    costNote: (n: string) => `${n} סיווגים במודל, בלי הסלמה`,
+    /** Not in the lab (lab: "Haiku 5.5 + הסלמה"): the calls the estimate counts, and those without a price. */
+    costNote: (calls: string, escalations: string) => `${calls} סיווגים + ${escalations} הסלמות`,
+    costUnpriced: (n: string) => `${n} קריאות בלי מחיר לא נספרו`,
   },
   reviewers: {
     title: "צוות הסיווג",
@@ -547,8 +548,6 @@ export const dashCopy = {
     title: "מסווג ה-AI",
     classified: "תמונות שסווגו",
     escalated: "הוסלמו ל-Sonnet",
-    /** Not in the lab: the pipeline does not record which uploads it escalated. */
-    escalatedNote: "לא נרשם עדיין",
     human: "נשלחו לבדיקה אנושית",
     dedupe: "עותקים זהים (dedupe)",
     latency: "זמן סיווג חציוני",

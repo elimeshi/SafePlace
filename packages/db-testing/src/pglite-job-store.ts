@@ -40,7 +40,7 @@ export function createPgliteJobStore(db: TestDb): JobStore {
         q.query(
           `select moderation.complete_classification_job(
              $1, $2::media_classification, $3, $4, $5, $6, $7,
-             $8::jsonb, $9::moderation.review_reason, $10::jsonb, $11, $12)`,
+             $8::jsonb, $9::moderation.review_reason, $10::jsonb, $11, $12, $13)`,
           [
             result.mediaItemId,
             result.classification,
@@ -54,6 +54,7 @@ export function createPgliteJobStore(db: TestDb): JobStore {
             result.aiLevels && JSON.stringify(result.aiLevels),
             result.contentSha256,
             result.contentDhash,
+            result.escalatedModelId ?? null,
           ]
         )
       );
