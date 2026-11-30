@@ -57,6 +57,8 @@ export default function AppLayout() {
             <Tabs
               screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: theme.colors.background } }}
               tabBar={(props) => <AppTabBar {...props} onHeight={setTabBarHeight} />}
+              // Full-screen routes (settings → privacy → block list, post, compose) go back to where they came from, not to Home.
+              backBehavior="history"
             />
           </RestrictionProvider>
         </DirView>
