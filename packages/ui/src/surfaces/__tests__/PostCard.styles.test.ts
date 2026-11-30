@@ -15,14 +15,9 @@ describe("postCardMediaMode", () => {
   });
 });
 
-describe("resolveCardStyle (lab .card.soft)", () => {
-  it("is a white radius-24 card with a shadow and NO border", () => {
-    const s = resolveCardStyle();
-    expect(s.backgroundColor).toBe(theme.colors.white);
-    expect(s.borderRadius).toBe(24);
-    expect(s.borderWidth).toBeUndefined();
-    expect(s.boxShadow).toBe("0 2px 10px rgba(20,26,60,.07), 0 1px 3px rgba(20,26,60,.06)");
-    expect(s.overflow).toBe("hidden");
+describe("resolveCardStyle (Q6 full width, .pf-flat .card.soft)", () => {
+  it("is a white block with no radius and no shadow", () => {
+    expect(resolveCardStyle()).toEqual({ backgroundColor: theme.colors.white });
   });
 });
 

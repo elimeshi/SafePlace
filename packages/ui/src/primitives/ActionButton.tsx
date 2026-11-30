@@ -14,7 +14,7 @@ export interface ActionButtonProps {
 
 /** Lab `.cta`: the large action button of sheets and empty/error states. */
 export function ActionButton({ label, variant = "primary", onPress, disabled, style, testID }: ActionButtonProps) {
-  const { container, label: labelStyle } = resolveActionButtonStyle(variant);
+  const { container, label: labelStyle } = resolveActionButtonStyle(variant, disabled);
   return (
     <Pressable
       accessibilityRole="button"

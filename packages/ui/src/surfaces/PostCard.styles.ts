@@ -1,5 +1,5 @@
 import type { TextStyle, ViewStyle } from "react-native";
-import { feedColors, shadows } from "@safeplace/design-tokens";
+import { feedColors } from "@safeplace/design-tokens";
 import { theme } from "../theme";
 import { assistant, lh, rubik } from "../foundation/style";
 
@@ -23,18 +23,20 @@ export function postCardMediaMode({
   return filtered ? "filtered" : "image";
 }
 
-/** Lab `.card.soft`: white, radius 24, shadow only — no border (locked choice). */
-export function resolveCardStyle(variant: "card" | "detail" = "card"): ViewStyle {
-  if (variant === "detail") return { backgroundColor: theme.colors.surface };
-  return {
-    backgroundColor: theme.colors.surface,
-    borderRadius: 24,
-    overflow: "hidden",
-    boxShadow: shadows.soft,
-  };
+/**
+ * Q6 / feed-lab Q10 full-width post (`.pf-flat .card.soft`, locked 2026-11-28):
+ * white, no radius, no shadow, media edge to edge. Posts in a list are
+ * separated by `POST_SEPARATOR` of the ground colour (`.card + .card`).
+ */
+export function resolveCardStyle(): ViewStyle {
+  return { backgroundColor: theme.colors.surface };
 }
 
-export const POST_MEDIA_HEIGHT = 230;
+/** `.pf-flat .card + .card{border-top:8px solid var(--c-bg)}`. */
+export const POST_SEPARATOR = 8;
+
+/** `.pf-flat .media{height:300px}`. The filtered placeholder stays 200: the lab sets it inline, which beats `.pf-flat .ph-filter`. */
+export const POST_MEDIA_HEIGHT = 300;
 export const POST_AVATAR_SIZE = 42;
 /** Single-post screen: lab `postFull` uses a 44px avatar. */
 export const POST_DETAIL_AVATAR_SIZE = 44;

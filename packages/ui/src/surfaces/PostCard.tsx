@@ -19,6 +19,8 @@ import {
 export interface PostCardAuthor {
   name: string;
   avatar?: string;
+  /** Code-drawn avatar preset (see Avatar). */
+  avatarPreset?: number | null;
 }
 
 export interface PostCardSource {
@@ -82,7 +84,7 @@ export interface PostCardProps {
 }
 
 /**
- * PostCard — the core feed unit (feed-spec §4, lab `.card.soft`). Text is
+ * PostCard — the core feed unit (feed-spec §4, lab `.pf-flat .card.soft`: full width, Q6). Text is
  * never filtered — only media becomes the placeholder — so a filtered post
  * still shows author, time, source, and body. Likes are a number only.
  */
@@ -117,11 +119,11 @@ export function PostCard({
   const mediaMode = postCardMediaMode({ hasMedia: Boolean(post.media) || mediaSlot != null || filtered, filtered });
 
   return (
-    <View style={[resolveCardStyle(variant), style]} testID="post-card">
+    <View style={[resolveCardStyle(), style]} testID="post-card">
       <Pressable onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? "button" : undefined}>
         <View style={p.header}>
           <Pressable onPress={onPressAuthor} disabled={!onPressAuthor}>
-            <Avatar src={post.author.avatar} name={post.author.name} size={variant === "detail" ? POST_DETAIL_AVATAR_SIZE : POST_AVATAR_SIZE} />
+            <Avatar src={post.author.avatar} preset={post.author.avatarPreset} name={post.author.name} size={variant === "detail" ? POST_DETAIL_AVATAR_SIZE : POST_AVATAR_SIZE} />
           </Pressable>
           <View style={p.who}>
             <View style={p.nameRow}>
