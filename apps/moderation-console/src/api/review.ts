@@ -1,8 +1,8 @@
 /**
  * The review area's data access (plan §4.2, Task 7 `console.review_*` RPCs).
- * Screens talk to `ReviewApi` only, so Task 10's @safeplace/console-client can
- * replace the Supabase implementation below without touching a screen. Every
- * RPC re-checks role, aal2, the claim and two pairs of eyes in SQL.
+ * Screens talk to `ReviewApi` only; packages/db-testing console-client-contract.test.ts
+ * runs the Supabase implementation below against the real SQL. Every RPC
+ * re-checks role, aal2, the claim and two pairs of eyes in SQL.
  */
 import type { SupabaseClient } from "@safeplace/api-client";
 import type { ContentGroup, ContentLevels, ContextKind, ReviewReason, ReviewerTaskView } from "@safeplace/visibility-policy";

@@ -7,15 +7,23 @@ type Op = "select" | "insert" | "update" | "delete";
 /**
  * The smallest slice of the supabase-js API the @safeplace/api-client wrappers
  * use (from/select/insert/update/delete/eq/in/is/order/limit/single/maybeSingle
- * and rpc), executed as a signed-in user against PGlite — so the wrappers'
+ * and rpc, also under .schema(name)), executed as a signed-in user against PGlite — so the wrappers'
  * real calls hit the real migrations and RLS. Not a general PostgREST clone:
  * `.or()` and `storage` are deliberately absent.
  */
-export function pgliteClient(db: TestDb, userId: string): SupabaseClient {
+export function pgliteClient(
+  db: TestDb,
+  userId: string,
+  /** Sign in as staff: the JWT carries aal, session_id and app_metadata.staff (see `asStaff`). */
+  staff?: Parameters<TestDb["asStaff"]>[2]
+): SupabaseClient {
   const run = async (sql: string, params: unknown[]): Promise<Result> => {
     try {
-      const { rows } = await db.asUser(userId, (q) => q.query(sql, params));
-      return { data: rows, error: null };
+      const { rows } = staff
+        ? await db.asStaff(userId, (q) => q.query(sql, params), staff)
+        : await db.asUser(userId, (q) => q.query(sql, params));
+      // Over HTTP every value is JSON (a timestamptz arrives as a string, not a Date).
+      return { data: JSON.parse(JSON.stringify(rows)) as unknown, error: null };
     } catch (e) {
       const err = e as { message: string; code?: string };
       return { data: null, error: { message: err.message, code: err.code } };
@@ -112,9 +120,9 @@ export function pgliteClient(db: TestDb, userId: string): SupabaseClient {
     return b;
   };
 
-  const rpc = (fn: string, args: Record<string, unknown> = {}) => {
+  const rpc = (fn: string, args: Record<string, unknown> = {}, schema = "public") => {
     const keys = Object.keys(args);
-    const sql = `select * from public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(", ")})`;
+    const sql = `select * from ${schema}.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(", ")})`;
     const result = run(sql, keys.map((k) => args[k])).then((r) => {
       // Scalar-returning functions come back as {fn: value}; unwrap like PostgREST.
       const rows = r.data as Record<string, unknown>[] | null;
@@ -125,5 +133,7 @@ export function pgliteClient(db: TestDb, userId: string): SupabaseClient {
     return { then: result.then.bind(result) };
   };
 
-  return { from, rpc } as unknown as SupabaseClient;
+  const schema = (name: string) => ({ rpc: (fn: string, args?: Record<string, unknown>) => rpc(fn, args, name) });
+
+  return { from, rpc, schema } as unknown as SupabaseClient;
 }
