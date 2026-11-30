@@ -1,0 +1,340 @@
+-- ============================================================================
+-- Phase 8b — console dashboards: ops, reviewer stats, classifier health and
+-- the per-upload classification log
+--
+-- Spec: docs/plans/phase-8-admin-portal.md §2 forks 18 and 26, §3.2 (dashboards:
+-- admin and senior admin), §3.6 (SLA), §4.2 (8b block), §6 (aDashboard,
+-- aReviewers, aClassifier); ADR 0011 (score retention).
+--
+-- SQL aggregates over data already stored (fork 18): no new instrumentation,
+-- no behavioural analytics. Every function calls `perform staff.require('admin')`
+-- first and writes one moderation.audit_log row. Outputs are numbers, staff
+-- names (reviewer stats) and, in the classification log, metadata only: media
+-- id, provider/model, verdict, confidence, levels, outcome and timing. Never a
+-- storage path, an image, user content text, or a list of a user's followers
+-- or members (invariant #5 holds for staff too).
+--
+-- Reviewer stats are passive (fork 26): no sampling, nothing a reviewer does
+-- differently. "Active hours" are the distinct clock hours with any review-area
+-- audit entry; "agreement with the AI" counts only decisions made without
+-- seeing the AI's answer (blind and blind_then_feedback).
+--
+-- Not stored, so not shown (open question in the 8b report): which uploads the
+-- escalation model re-asked (the score row records the primary model only) and
+-- token usage (cost is an estimate: model calls × moderation_config.price_per_1k).
+--
+-- Days are Jerusalem calendar days. A range of N days runs from midnight
+-- N-1 days ago to now.
+-- ============================================================================
+
+-- --- SLA state with pauses (SQL mirror of slaState in visibility-policy) -------
+-- Working seconds in [from, to): wall time minus the union of the pause windows.
+create function moderation.sla_working_seconds(p_from timestamptz, p_to timestamptz)
+  returns numeric language sql stable set search_path = '' as $$
+  with w as (
+    select greatest(p.starts_at, p_from) as s, least(p.ends_at, p_to) as e
+      from moderation.sla_pauses p
+     where p.starts_at < p_to and p.ends_at > p_from
+  ), m as (
+    select w.s, w.e, max(w.e) over (order by w.s, w.e rows between unbounded preceding and 1 preceding) as prev_e
+      from w
+  ), g as (
+    select m.s, m.e, sum(case when m.prev_e >= m.s then 0 else 1 end) over (order by m.s, m.e) as grp
+      from m
+  ), islands as (
+    select min(g.s) as s, max(g.e) as e from g group by g.grp
+  )
+  select case when p_to <= p_from then 0
+              else extract(epoch from p_to - p_from)
+                   - coalesce((select sum(extract(epoch from i.e - i.s)) from islands i), 0)
+         end;
+$$;
+
+-- Late at the deadline; at risk once `ratio` of the working window has elapsed.
+create function moderation.sla_state(p_created timestamptz, p_due timestamptz, p_now timestamptz, p_ratio numeric)
+  returns text language sql stable set search_path = '' as $$
+  select case
+    when p_now >= p_due then 'late'
+    when moderation.sla_working_seconds(p_created, p_now)
+         >= p_ratio * moderation.sla_working_seconds(p_created, p_due) then 'risk'
+    else 'ok'
+  end;
+$$;
+
+-- Start of an N-day range: Jerusalem midnight N-1 days ago.
+create function moderation.dash_since(p_days integer)
+  returns timestamptz language sql stable set search_path = '' as $$
+  select (((now() at time zone 'Asia/Jerusalem')::date - (p_days - 1))::timestamp at time zone 'Asia/Jerusalem');
+$$;
+
+-- Did a reviewer's decision match the AI's answer? Compared on the groups the
+-- AI gave a number for; a prohibited verdict matches a level 3 in that group.
+-- Null when there is nothing to compare (no AI answer, or uncertain everywhere).
+create function moderation.agrees_with_ai(p_levels jsonb, p_group text, p_ai jsonb)
+  returns boolean language sql immutable set search_path = '' as $$
+  select case
+    when p_ai is null or jsonb_typeof(p_ai) <> 'object' then null
+    when not exists (select 1 from jsonb_each(p_ai) e where jsonb_typeof(e.value) = 'number') then null
+    when p_group is not null then p_ai -> p_group = '3'::jsonb
+    else not exists (
+      select 1 from jsonb_each(p_ai) e
+       where jsonb_typeof(e.value) = 'number' and (p_levels -> e.key) is distinct from e.value)
+  end;
+$$;
+
+-- --- console.dash_ops --------------------------------------------------------------------
+-- Live queue state per lane (tasks and cases together), stuck tasks, worker
+-- lag (median enqueue → verdict over the last 24 hours, open jobs counted at
+-- their current age), and 30 daily rows (oldest first) the screen sums for its
+-- range: intake per lane, SLA [met, due] per lane, signups, posts, reports.
+-- An item counts toward SLA on the day it was resolved, or on its deadline
+-- once that passed unresolved.
+create function console.dash_ops()
+  returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_now timestamptz := now();
+  v_ratio numeric := (select k.sla_at_risk_ratio from moderation.moderation_config k);
+  v_from timestamptz := moderation.dash_since(30);
+  v_month timestamptz := (date_trunc('month', now() at time zone 'Asia/Jerusalem') at time zone 'Asia/Jerusalem');
+  v jsonb;
+begin
+  perform staff.require('admin');
+  perform moderation.audit(auth.uid(), staff.current_role()::text, 'dash.ops', null, null, null, null);
+
+  with items as (
+    select q.lane, q.status, q.created_at, q.sla_due_at, q.resolved_at, q.stuck, false as needs_senior
+      from moderation.review_queue q
+    union all
+    select c.lane, c.status, c.created_at, c.sla_due_at, c.resolved_at, false,
+           coalesce(c.kind = 'penalty_appeal' and a.penalty_type = 'permanent_ban', false)
+      from moderation.conduct_cases c
+      left join public.moderation_actions a on a.id = c.appeal_action_id
+  ), open_items as (
+    select i.*, moderation.sla_state(i.created_at, i.sla_due_at, v_now, v_ratio) as st
+      from items i where i.status <> 'resolved'
+  ), lanes as (
+    select l.lane,
+           jsonb_build_object(
+             'open', count(o.lane),
+             'late', count(o.lane) filter (where o.st = 'late'),
+             'risk', count(o.lane) filter (where o.st = 'risk'),
+             'avg_wait_s', round(extract(epoch from avg(v_now - o.created_at))),
+             'needs_senior', count(o.lane) filter (where o.needs_senior)
+           ) as j
+      from unnest(enum_range(null::moderation.lane)) as l (lane)
+      left join open_items o on o.lane = l.lane
+     group by l.lane
+  ), intake as (
+    select (i.created_at at time zone 'Asia/Jerusalem')::date as day, i.lane, count(*) as n
+      from items i where i.created_at >= v_from group by 1, 2
+  ), sla as (
+    select (coalesce(i.resolved_at, i.sla_due_at) at time zone 'Asia/Jerusalem')::date as day, i.lane,
+           count(*) filter (where i.resolved_at <= i.sla_due_at) as met, count(*) as due
+      from items i
+     where coalesce(i.resolved_at, i.sla_due_at) >= v_from
+       and (i.resolved_at is not null or i.sla_due_at <= v_now)
+     group by 1, 2
+  ), platform as (
+    select x.k, (x.at at time zone 'Asia/Jerusalem')::date as day, count(*) as n
+      from (select 'signups' as k, p.created_at as at from public.profiles p where p.created_at >= v_from
+            union all select 'posts', p.created_at from public.posts p where p.created_at >= v_from
+            union all select 'reports', r.created_at from public.reports r where r.created_at >= v_from) x
+     group by 1, 2
+  ), days as (
+    select d::date as day
+      from generate_series(v_from at time zone 'Asia/Jerusalem', v_now at time zone 'Asia/Jerusalem', interval '1 day') d
+  ), calls as (
+    select s.model_id, count(*) as n, (k.price_per_1k ->> s.model_id)::numeric as price
+      from moderation.classification_scores s
+     cross join moderation.moderation_config k
+     where s.created_at >= v_month and s.provider <> 'dedupe' and s.verdict in ('levels', 'refused')
+     group by s.model_id, k.price_per_1k
+  )
+  select jsonb_build_object(
+    'now', v_now,
+    'lanes', (select jsonb_object_agg(l.lane, l.j) from lanes l),
+    'stuck', (select count(*) from moderation.review_queue q where q.status <> 'resolved' and q.stuck),
+    'worker_lag_s', (
+      select round(percentile_cont(0.5) within group (
+               order by extract(epoch from (case when j.state in ('done', 'failed') then j.updated_at else v_now end) - j.created_at)
+             )::numeric, 1)
+        from moderation.classification_jobs j where j.created_at >= v_now - interval '24 hours'),
+    'users', (select count(*) from public.profiles),
+    'days', (
+      select jsonb_agg(jsonb_build_object(
+               'day', d.day,
+               'intake', (select coalesce(jsonb_object_agg(x.lane, x.n), '{}') from intake x where x.day = d.day),
+               'sla', (select coalesce(jsonb_object_agg(x.lane, jsonb_build_array(x.met, x.due)), '{}') from sla x where x.day = d.day),
+               'signups', coalesce((select x.n from platform x where x.day = d.day and x.k = 'signups'), 0),
+               'posts', coalesce((select x.n from platform x where x.day = d.day and x.k = 'posts'), 0),
+               'reports', coalesce((select x.n from platform x where x.day = d.day and x.k = 'reports'), 0)
+             ) order by d.day)
+        from days d),
+    -- usd is null while a model in use has no price (a partial sum would mislead).
+    'cost', (select jsonb_build_object(
+               'calls', coalesce(sum(c.n), 0),
+               'usd', case when count(*) = 0 then 0
+                           when bool_and(c.price is not null) then round(sum(c.n * c.price) / 1000, 2) end)
+               from calls c)
+  ) into v;
+  return v;
+end;
+$$;
+
+-- --- console.dash_reviewers(days) ------------------------------------------------------------
+-- One row per active reviewer, plus any staff member with review activity in
+-- the range. Decisions exclude copies a decision propagated to (fork 19).
+create function console.dash_reviewers(p_days integer)
+  returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_from timestamptz;
+  v jsonb;
+begin
+  perform staff.require('admin');
+  if p_days is null or p_days not in (1, 7, 30) then
+    raise exception 'days must be 1, 7 or 30' using errcode = '22023';
+  end if;
+  perform moderation.audit(auth.uid(), staff.current_role()::text, 'dash.reviewers', null, null,
+                           jsonb_build_object('days', p_days), null);
+  v_from := moderation.dash_since(p_days);
+
+  with d as (
+    select x.*,
+           case when x.ai_mode in ('blind', 'blind_then_feedback')
+                then moderation.agrees_with_ai(x.levels, x.prohibited_group, x.ai_levels) end as agrees
+      from moderation.media_decisions x
+     where x.created_at >= v_from and x.propagated_from is null
+  ), people as (
+    select m.user_id from staff.members m where m.role = 'reviewer' and m.active
+    union select d.reviewer_id from d
+    union select s.reviewer_id from moderation.review_skips s where s.created_at >= v_from
+  ), stats as (
+    select jsonb_build_object(
+      'id', p.user_id,
+      'name', moderation.staff_name(p.user_id),
+      'active_hours', (select count(distinct date_trunc('hour', a.at)) from moderation.audit_log a
+                        where a.actor_id = p.user_id and a.at >= v_from
+                          and a.action like 'review.%' and a.action <> 'review.enter'),
+      'decisions', (select count(*) from d where d.reviewer_id = p.user_id),
+      'skips', (select count(*) from moderation.review_skips s where s.reviewer_id = p.user_id and s.created_at >= v_from),
+      'agree', (select count(*) from d where d.reviewer_id = p.user_id and d.agrees),
+      'agree_of', (select count(*) from d where d.reviewer_id = p.user_id and d.agrees is not null),
+      'changed_on_appeal', (
+        select count(*) from d
+         where d.reviewer_id = p.user_id
+           and exists (
+             select 1 from moderation.media_decisions d2
+               join moderation.review_queue q on q.id = d2.task_id
+              where d2.media_item_id = d.media_item_id and q.reason = 'ai_classification_appeal'
+                and d2.created_at > d.created_at and d2.propagated_from is null
+                and (d2.levels is distinct from d.levels or d2.prohibited_group is distinct from d.prohibited_group))),
+      'prohibited', (select count(*) from d where d.reviewer_id = p.user_id and d.prohibited_group is not null)
+    ) as r
+      from people p
+  )
+  select jsonb_build_object(
+    'ai_mode', (select k.ai_answer_mode from moderation.moderation_config k),
+    'rows', coalesce((select jsonb_agg(x.r order by (x.r ->> 'decisions')::int desc, x.r ->> 'name') from stats x), '[]')
+  ) into v;
+  return v;
+end;
+$$;
+
+-- --- console.dash_classifier(days) ---------------------------------------------------------------
+-- Counts the screen turns into rates. Per group: the level the score row
+-- recorded (resolved levels, or the model's raw answer for an item sent to a
+-- human). Latency: job enqueued → verdict written.
+create function console.dash_classifier(p_days integer)
+  returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_from timestamptz;
+  v jsonb;
+begin
+  perform staff.require('admin');
+  if p_days is null or p_days not in (1, 7, 30) then
+    raise exception 'days must be 1, 7 or 30' using errcode = '22023';
+  end if;
+  perform moderation.audit(auth.uid(), staff.current_role()::text, 'dash.classifier', null, null,
+                           jsonb_build_object('days', p_days), null);
+  v_from := moderation.dash_since(p_days);
+
+  with s as (
+    select x.*, j.created_at as job_at
+      from moderation.classification_scores x
+      left join moderation.classification_jobs j on j.media_item_id = x.media_item_id
+     where x.created_at >= v_from and x.expires_at > now()
+  ), g as (
+    select e.key as grp,
+           jsonb_build_object(
+             'n', count(*),
+             'l0', count(*) filter (where e.value = '0'::jsonb),
+             'l12', count(*) filter (where e.value in ('1'::jsonb, '2'::jsonb)),
+             'uncertain', count(*) filter (where e.value = '"uncertain"'::jsonb),
+             'l3', count(*) filter (where e.value = '3'::jsonb)
+           ) as j
+      from s, jsonb_each(case when jsonb_typeof(s.levels) = 'object' then s.levels else '{}' end) e
+     where e.key in ('sex', 'violence', 'religion', 'addictions')
+     group by e.key
+  )
+  select jsonb_build_object(
+    'total', (select count(*) from s),
+    'human', (select count(*) from s where s.resolved_classification = 'pending_review'),
+    'dedupe', (select count(*) from s where s.provider = 'dedupe'),
+    'refused', (select count(*) from s where s.verdict = 'refused'),
+    'escalated', null,
+    'median_latency_s', (select round(percentile_cont(0.5) within group (order by extract(epoch from s.created_at - s.job_at))::numeric, 2)
+                           from s where s.job_at is not null),
+    'groups', coalesce((select jsonb_object_agg(g.grp, g.j) from g), '{}')
+  ) into v;
+  return v;
+end;
+$$;
+
+-- --- console.classification_log(before, limit) ----------------------------------------------------
+-- Newest first, keyset by `before`. Metadata only (ADR 0011): no woman
+-- probability, no storage path, no image. A dedupe row names its source copy.
+create function console.classification_log(p_before timestamptz default null, p_limit integer default 50)
+  returns table (
+    at timestamptz, media_item_id uuid, provider text, model_id text, copy_of uuid, verdict text,
+    confidence double precision, levels jsonb, outcome public.media_classification, latency_ms integer
+  ) language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_column
+begin
+  perform staff.require('admin');
+  perform moderation.audit(auth.uid(), staff.current_role()::text, 'dash.classification_log', null, null,
+                           jsonb_build_object('before', p_before, 'limit', p_limit), null);
+  return query
+  select s.created_at, s.media_item_id, s.provider,
+         case when s.provider = 'dedupe' then null else s.model_id end,
+         case when s.provider = 'dedupe' then substring(s.model_id from '^copy:([0-9a-f-]{36})$')::uuid end,
+         s.verdict, s.confidence::float8, s.levels, s.resolved_classification,
+         (extract(epoch from s.created_at - j.created_at) * 1000)::int
+    from moderation.classification_scores s
+    left join moderation.classification_jobs j on j.media_item_id = s.media_item_id
+   where s.expires_at > now()
+     and (p_before is null or s.created_at < p_before)
+   order by s.created_at desc, s.id
+   limit greatest(1, least(coalesce(p_limit, 50), 200));
+end;
+$$;
+
+-- --- grants ------------------------------------------------------------------------------------------
+revoke all on function
+  moderation.sla_working_seconds(timestamptz, timestamptz),
+  moderation.sla_state(timestamptz, timestamptz, timestamptz, numeric),
+  moderation.dash_since(integer),
+  moderation.agrees_with_ai(jsonb, text, jsonb)
+  from public, anon, authenticated;
+
+revoke all on function
+  console.dash_ops(),
+  console.dash_reviewers(integer),
+  console.dash_classifier(integer),
+  console.classification_log(timestamptz, integer)
+  from public, anon;
+grant execute on function
+  console.dash_ops(),
+  console.dash_reviewers(integer),
+  console.dash_classifier(integer),
+  console.classification_log(timestamptz, integer)
+  to authenticated;

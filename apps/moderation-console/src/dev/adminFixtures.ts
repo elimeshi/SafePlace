@@ -7,6 +7,7 @@
 import type { AdminApi, AdminCase, AuditRow, CaseRow, MessageContext, UserPage } from "../api/admin";
 import { AdminError } from "../api/admin";
 import type { AdminPreset } from "../pages/admin/context";
+import { fixtureDashApi } from "./dashFixtures";
 
 const MIN = 60_000;
 const ago = (m: number) => new Date(Date.now() - m * MIN).toISOString();
@@ -367,6 +368,7 @@ export function fixtureAdminApi(name: string): AdminApi {
     searchUsers: async (q) => [{ user_id: uid(7), display_name: q, account_status: "active", suspended_until: null, matched: "name" }],
     audit: async (f) => audit().filter((r) => (!f.from || r.at >= f.from) && (!f.to || r.at < f.to)),
     note: async () => {},
+    ...fixtureDashApi(name),
   };
 }
 

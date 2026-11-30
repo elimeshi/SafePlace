@@ -8,6 +8,7 @@ import { AuditPage } from "./pages/admin/AuditPage";
 import { CaseRoute } from "./pages/admin/CasePage";
 import { CasesPage } from "./pages/admin/CasesPage";
 import { UserRoute, UsersPage } from "./pages/admin/UserPage";
+import { ClassifierPage, DashboardPage, ReviewersPage } from "./pages/admin/DashboardPages";
 import { EnterReview } from "./pages/review/EnterReview";
 import { HistoryPage } from "./pages/review/HistoryPage";
 import { QueuePage } from "./pages/review/QueuePage";
@@ -53,14 +54,15 @@ export function AppRoutes() {
           <Route path="rubric" element={<Placeholder area="review" nav="rubric" title={shellCopy.nav.rubric} />} />
         </Route>
         <Route path="admin" element={<AreaGuard area="admin" />}>
-          {/* 8a: the dashboard is 8b, so /admin opens the cases. */}
-          <Route index element={<Navigate to="cases" replace />} />
+          <Route index element={<DashboardPage />} />
           <Route path="enter-review" element={<EnterReview />} />
           <Route path="cases" element={<CasesPage />} />
           <Route path="cases/:id" element={<CaseRoute />} />
           <Route path="users" element={<UsersPage />} />
           <Route path="users/:id" element={<UserRoute />} />
           <Route path="audit" element={<AuditPage />} />
+          <Route path="reviewers" element={<ReviewersPage />} />
+          <Route path="classifier" element={<ClassifierPage />} />
         </Route>
         <Route path="*" element={<Home />} />
       </Route>
