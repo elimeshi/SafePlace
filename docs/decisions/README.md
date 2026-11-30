@@ -26,6 +26,9 @@
 - `0023-strikes-ladder-and-enforcement.md` — expiring strikes, direct track, derived suspension, `banned` status, restrictive RLS write guards, SLA lanes with Shabbat pause.
 - `0024-removed-media-legal-hold-authorities.md` — `removed` lifecycle value, 90-day hold then purge, legal hold, offline authorities records, append-only audit log.
 - `0025-dedupe-override-propagation.md` — a reviewer decision applies to every SHA-256-identical copy; closes the ADR 0019 follow-up.
+- `0026-profile-read-paths-and-column-privacy.md` — profile SQL read paths mirrored in `visibility-policy`; one "unavailable" state; other users' gender and privacy columns closed by column grants.
+- `0027-block-side-effects.md` — blocking deletes follows both ways (not restored); follow insert through `can_follow`; `my_blocked_users`.
+- `0028-onboarding-defaults-message.md` — onboarding step 3 is a message plus a read-only levels sheet; `hideWomenAccounts` shown nowhere until defined.
 - `open-questions-backlog.md` — every item the product specs explicitly
   deferred (97 items), organized by area. Check here before assuming
   something was overlooked.

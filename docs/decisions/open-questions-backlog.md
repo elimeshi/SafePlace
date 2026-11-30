@@ -129,14 +129,18 @@ See ADR 0003. All of these are placeholder-until-locked:
 ## I. Personal area / public profile
 
 - Long-press on the profile icon as a shortcut to the public profile (§1.3)
-- Which fields are available on the extended "About" page (§2.4)
+- Which fields are available on the extended "About" page (§2.4). *Phase 5a ships
+  the full bio (up to 300 characters) and "member since" only (Eli, 2026-11-23); more
+  fields stay open.*
 - Saved-posts filtering/tagging, Instagram-collections-style (§3.1.4)
 - Full family space creation and management flow (§5.4)
 
 ## J. Settings
 
-- Synchronization between the default post-exposure setting here and the
-  same control surfaced in the post-composer (`06-settings-spec.md` §3.2)
+- ~~Synchronization between the default post-exposure setting here and the
+  same control surfaced in the post-composer (`06-settings-spec.md` §3.2)~~ —
+  **resolved 2026-11-23** (Eli, Phase 5a): settings owns the default; every new
+  post's picker starts from it; a per-post change never writes it back.
 - Supported language list beyond Hebrew-only MVP (§3.5)
 - **`hideWomenAccounts` filter flag — semantics undefined.** The flag exists in
   `FilterSettings` (data-model + shared-types) but no rule in
@@ -148,6 +152,8 @@ See ADR 0003. All of these are placeholder-until-locked:
   #1 (classify content, not users), so its exact, legally-defensible semantics
   need product + legal definition before any enforcement is written. Until then
   the column is stored but unenforced. Raised during Phase 1 (data layer).
+  *Phase 5a (ADR 0028): removed from onboarding and not shown in settings until
+  defined; it is now shown nowhere.*
 
 ## K. Moderation
 
@@ -158,9 +164,9 @@ See ADR 0003. All of these are placeholder-until-locked:
   "what was found" details and the three onboarding rows (shipped in
   `packages/shared-types/src/moderation-copy.ts` and onboarding `copy.ts`).
   The settings-screen rows come with the settings screen (Phase 6).
-- **Onboarding women row is yes/no** — it reads `contentLevels.sex === 0`, so
-  for a woman at level 1 it shows "off" although immodest content stays
-  hidden. Level 1 vs 2 is only expressible on the future settings screen.
+- ~~**Onboarding women row is yes/no**~~ — **resolved 2026-11-23** (ADR 0028):
+  step 3 is a message plus a read-only levels sheet; the settings screen shows
+  real levels.
 - **Feed notice names the union of groups** across a post's media, while its
   remove/appeal actions target the first filtered item (pre-existing).
 - ~~**Avatar opt-out with four groups**~~ — **resolved 2026-11-02**: Eli

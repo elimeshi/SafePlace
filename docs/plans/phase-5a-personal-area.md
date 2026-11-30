@@ -261,16 +261,13 @@ Phase 4 rule: revoked from `public, anon`; granted to `authenticated` (and
   `profile_visible(target)`; count only edges whose other end is not `banned`/`deleted`
   (Phase 8 §4.4 left this to Phase 5).
 
-### 4.4 Migration D — `avatar_visibility_fix`
+### 4.4 Migration D — `avatar_replace`
 
-- **Bug (found 2026-11-23):** `media_items_visible` decides `storage_path` for every row
-  with `media_url_permitted(m, family_space, is_uploader)`, which never applies the
-  avatar opt-out. A viewer with "filter applies to avatars" off gets the avatar id from
-  `profiles_visible` (via `avatar_permitted`) but the storage policy refuses to sign the
-  file. Fix: for rows with `profile_id is not null`, `url_ok` is
-  `visibility.avatar_permitted(m.id)` (which already includes the uploader case and the
-  Phase 8 `removed` / banned rules once 8a lands). Recreate the view on top of Phase 8's
-  latest definition, changing only that branch.
+- **Bug (found 2026-11-23), already fixed by Phase 8a:** `media_items_visible` signed
+  avatar files without the avatar opt-out, so a viewer with "filter applies to avatars"
+  off got the avatar id but storage refused the file. 8a's
+  `20261122100600_visibility_audit_fixes.sql` lifts the sex check for avatar rows when
+  the viewer opted out. Nothing left to do here; parity covers it.
 - **Replacing an avatar** (trigger on `profiles` update of `avatar_media_id` or
   `avatar_preset`): delete the previous avatar's `media_items` row, so the orphan queue
   removes the object, **unless** it is `removed` or under a Phase 8 legal hold
@@ -572,3 +569,18 @@ wording):
   forced, `?bare=1&screen=<name>`; `feedPreview` excluded, the Phase 4 references cover
   the feed). Each checked 390×844 and non-blank.
 - Next: Phase 8a merge into `main`, then rebase and implement (§8 from step 3).
+
+### 2026-11-30 — implementation starts (Eli: "8a finished most of the work, start now, parallelize")
+
+- 8a is not in `main` yet, so `origin/phase-8-admin` was **merged** into this branch
+  (a rebase would have needed a force-push). Rebase/merge onto `main` again when 8a lands.
+- 8a already fixed the avatar opt-out bug (§4.4); migration D is only the
+  avatar-replacement trigger. New SQL follows 8a's `visibility.viewer_reads_app()` gate.
+- Worktree note: symlinking `node_modules` from another worktree makes pnpm's workspace
+  links resolve to *that* worktree's source (`packages/*/node_modules/@safeplace/*` are
+  relative links). Use `pnpm install --offline --frozen-lockfile` instead (hard links
+  from the store, ~18 s, no disk growth).
+- Wave 1 in parallel (two agent worktrees under the job scratch dir, branches `p5a/db`
+  and `p5a/ui`): data tier + api-client; `packages/ui` components + full-width posts.
+- ADRs 0026–0028 written; backlog §I/§J/§K and legal #3/#5/#16/#17/#22 annotated
+  (all still 🔴).
