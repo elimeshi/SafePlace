@@ -27,6 +27,7 @@ import { createSharpRedactor } from "./redactor";
 import { drainOnce, type DrainSummary, type Logger, type RedactionDeps } from "./worker";
 import { sweepOrphans, type SweepSummary } from "./sweep";
 import { createReviewMediaHandler, createSupabaseReviewMediaSource, REVIEW_MEDIA_PATH } from "./review-media";
+import { createStaffInviteHandler, createSupabaseStaffInviteBackend, STAFF_INVITE_PATH } from "./staff-invite";
 
 export interface PipelineEnv {
   SUPABASE_URL?: string;
@@ -35,7 +36,10 @@ export interface PipelineEnv {
   VISION_MODEL_API_KEY?: string;
   MODERATION_WORKER_SECRET?: string;
   MODERATION_WORKER_ID?: string;
-  /** The moderation console's origin, the only one granted CORS on /review/media. */
+  /**
+   * The moderation console's origin: the only one granted CORS on /review/media
+   * and /staff/invite, and where invite links land (`<origin>/login/set-password`).
+   */
   REVIEW_CONSOLE_ORIGIN?: string;
 }
 
@@ -216,8 +220,8 @@ export function createClassificationHandler(
 
 /**
  * Convenience wiring for a deployment target that just needs a fetch handler:
- * GET /review/media is the console's media proxy; every other request is the
- * scheduler's drain call.
+ * GET /review/media is the console's media proxy, POST /staff/invite the
+ * console's staff invite; every other request is the scheduler's drain call.
  */
 export function createHandlerFromEnv(
   env: PipelineEnv
@@ -237,5 +241,17 @@ export function createHandlerFromEnv(
         : null,
     consoleOrigin: env.REVIEW_CONSOLE_ORIGIN,
   });
-  return (request) => (new URL(request.url).pathname === REVIEW_MEDIA_PATH ? media(request) : drain(request));
+  const invite = createStaffInviteHandler({
+    backend:
+      env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY
+        ? createSupabaseStaffInviteBackend(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY)
+        : null,
+    consoleOrigin: env.REVIEW_CONSOLE_ORIGIN,
+  });
+  return (request) => {
+    const path = new URL(request.url).pathname;
+    if (path === REVIEW_MEDIA_PATH) return media(request);
+    if (path === STAFF_INVITE_PATH) return invite(request);
+    return drain(request);
+  };
 }

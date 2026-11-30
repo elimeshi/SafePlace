@@ -14,7 +14,7 @@ const NAV: Readonly<Record<Area, ReadonlyArray<readonly [NavKey, IconName, strin
     ["history", "history", "/review/history"],
     ["rubric", "help", "/review/rubric"],
   ],
-  // Lab order. 8b items appear as each is built (Eli, 2026-11-30): settings, staff still hidden.
+  // Lab order; every 8b item is built.
   admin: [
     ["dash", "dashboard", "/admin"],
     ["cases", "briefcase", "/admin/cases"],
@@ -23,6 +23,8 @@ const NAV: Readonly<Record<Area, ReadonlyArray<readonly [NavKey, IconName, strin
     "-",
     ["reviewers", "users", "/admin/reviewers"],
     ["classifier", "cpu", "/admin/classifier"],
+    ["settings", "sliders", "/admin/settings"],
+    ["staff", "key", "/admin/staff"],
   ],
 };
 

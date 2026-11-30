@@ -26,7 +26,16 @@ create table auth.users (
   raw_user_meta_data jsonb not null default '{}'::jsonb,
   -- Server-set metadata (not user-editable). Staff accounts carry {"staff": true}.
   raw_app_meta_data jsonb not null default '{}'::jsonb,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  last_sign_in_at timestamptz
+);
+
+-- Minimal stand-in for auth.mfa_factors (the staff list's 2FA column).
+create table auth.mfa_factors (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  factor_type text not null default 'totp',
+  status text not null default 'unverified'
 );
 
 -- auth.uid()/auth.role()/auth.jwt() read the request's JWT claims, which the

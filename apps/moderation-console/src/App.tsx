@@ -9,6 +9,8 @@ import { CaseRoute } from "./pages/admin/CasePage";
 import { CasesPage } from "./pages/admin/CasesPage";
 import { UserRoute, UsersPage } from "./pages/admin/UserPage";
 import { ClassifierPage, DashboardPage, ReviewersPage } from "./pages/admin/DashboardPages";
+import { SettingsPage } from "./pages/admin/SettingsPage";
+import { StaffPage } from "./pages/admin/StaffPage";
 import { EnterReview } from "./pages/review/EnterReview";
 import { HistoryPage } from "./pages/review/HistoryPage";
 import { QueuePage } from "./pages/review/QueuePage";
@@ -63,6 +65,8 @@ export function AppRoutes() {
           <Route path="audit" element={<AuditPage />} />
           <Route path="reviewers" element={<ReviewersPage />} />
           <Route path="classifier" element={<ClassifierPage />} />
+          <Route path="settings" element={<SettingsPage />} />
+          <Route path="staff" element={<StaffPage />} />
         </Route>
         <Route path="*" element={<Home />} />
       </Route>

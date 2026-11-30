@@ -10,6 +10,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@safeplace/api-client";
 import {
   AdminError,
+  type AbusePattern,
+  type PatternReport,
   DEFAULT_LADDER,
   supabaseAdminApi,
   type AdminApi,
@@ -22,6 +24,14 @@ import {
   type UserHit,
   type UserPage,
 } from "@safeplace/moderation-console/src/api/admin";
+import {
+  SettingsError,
+  supabaseSettingsApi,
+  type ConfigSnapshot,
+  type SettingsErrorCode,
+  type SlaPause,
+  type StaffMember,
+} from "@safeplace/moderation-console/src/api/settings";
 import { createTestDb, type TestDb } from "../harness";
 import { insertPublicPost, seedFixtures } from "../seed";
 import { STAFF, seedStaff } from "../staff-seed";
@@ -93,14 +103,19 @@ const CASE_ROW_KEYS = keys<CaseRow>({
   id: true, kind: true, lane: true, status: true, created_at: true, sla_due_at: true, resolved_at: true,
   resolution: true, subject_user_id: true, subject_name: true, target_kind: true, report_category: true,
   rule_key: true, appeal_penalty: true, media_count: true, taken: true, taken_by_me: true, taken_until: true,
-  excerpt: true, audience: true, sibling_count: true, taken_by_name: true, prohibited_group: true,
+  excerpt: true, audience: true, sibling_count: true, taken_by_name: true, prohibited_group: true, pattern: true,
 });
 const CASE_KEYS = keys<AdminCase>({
   id: true, kind: true, lane: true, status: true, created_at: true, sla_due_at: true, resolved_at: true,
   resolution: true, taken: true, taken_by_me: true, taken_until: true, subject_user_id: true, subject: true,
   target_kind: true, content: true, text: true, media: true, media_waiting: true, report: true, reporter: true,
-  prohibited: true, appeal: true, pattern: true, sibling_reports: true, ladder: true, notes: true,
+  prohibited: true, appeal: true, pattern: true, pattern_reports: true, pattern_false_reporting: true, sibling_reports: true, ladder: true, notes: true,
 });
+const PATTERN_KEYS = keys<AbusePattern>({
+  reports_filed: true, reports_dismissed: true, reports_upheld: true, dismissed_ratio: true, users_reported: true,
+  top_user_reports: true, message_requests_sent: true, window_days: true, since: true, thresholds: true,
+});
+const PATTERN_REPORT_KEYS = keys<PatternReport>({ created_at: true, category: true, target_name: true, outcome: true });
 const SUBJECT_KEYS = keys<NonNullable<AdminCase["subject"]>>({
   display_name: true, account_status: true, suspended_until: true, active_strikes: true, ladder_proposal: true,
   actions_total: true, open_cases: true, created_at: true, next_strike_expiry: true, last_decisions: true,
@@ -232,6 +247,23 @@ describe("cases through the wrapper", () => {
   });
 });
 
+it("a pattern case: list row and view carry the numbers; false_report opens a case against the subject", async () => {
+  const [u, target] = [await user("Pattern Subject"), await user("Pattern Target")];
+  for (let i = 0; i < 10; i++) {
+    const c = await report("post", await post(target));
+    await raw(`update moderation.conduct_cases set status = 'resolved', resolution = 'dismissed' where id = $1`, [c]);
+    await raw(`update public.reports set reporter_id = $1 where id = (select report_id from moderation.conduct_cases where id = $2)`, [u, c]);
+  }
+  await db.asService((q) => q.query(`select moderation.run_abuse_signals()`));
+  const row = (await admin.list()).find((r) => r.kind === "abuse_pattern" && r.subject_user_id === u)!;
+  expect(sorted(row.pattern)).toEqual(PATTERN_KEYS);
+  await admin.take(row.id);
+  const view = await admin.get(row.id);
+  expect(view.pattern_reports!.map(sorted)).toEqual(Array(10).fill(PATTERN_REPORT_KEYS));
+  expect(view.pattern_reports![0]).toMatchObject({ target_name: "Pattern Target", outcome: "dismissed", category: "harassment" });
+  expect(await admin.decide(row.id, { type: "false_report" })).toMatchObject({ resolution: "false_report" });
+});
+
 describe("users and audit through the wrapper", () => {
   it("user() and searchUsers() by name and by id", async () => {
     const u = await user("Findable Person");
@@ -335,5 +367,52 @@ describe("dashboards through the wrapper (8b)", () => {
     ["a range the screens never send", () => admin.dashReviewers(14 as 7), "invalid"],
   ])("%s -> %s", async (_, call, code) => {
     await expect(call()).rejects.toMatchObject({ code });
+  });
+});
+
+// 8b settings and staff (migration 20261201100200): the wrapper's RPC and
+// argument names, the shapes the screens read, and the codes they branch on.
+describe("settings and staff wrapper", () => {
+  const settings = (who: string) => supabaseSettingsApi(pgliteClient(db, who, {}), "https://pipeline.invalid");
+
+  it("reads and writes settings, pauses and staff with the shapes the screens read", async () => {
+    const snap: ConfigSnapshot = await settings(STAFF.admin).config();
+    expect(snap).toMatchObject({ can_edit: false, values: { batch_size: 20 } });
+    await settings(STAFF.senior).setConfig("batch_size", 25, "load");
+    expect((await settings(STAFF.senior).config()).changes.batch_size!.by_name).toBe("senior");
+
+    const start = new Date(Date.now() + 86_400_000).toISOString();
+    const end = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    await settings(STAFF.senior).addPause(start, end, "שבת", "calendar");
+    const pauses: SlaPause[] = await settings(STAFF.admin).pauses();
+    const pause = pauses.find((p) => p.label === "שבת")!;
+    expect(Object.keys(pause).sort()).toEqual(["ends_at", "id", "label", "starts_at"]);
+    await settings(STAFF.senior).removePause(pause.id, "wrong");
+
+    const team: StaffMember[] = await settings(STAFF.senior).staff();
+    expect(Object.keys(team[0]!).sort()).toEqual(
+      ["active", "created_at", "deactivated_at", "display_name", "email", "is_me", "last_sign_in_at", "mfa", "role", "user_id"]
+    );
+    await settings(STAFF.senior).setRole(STAFF.reviewer2, "admin", "promote");
+    await settings(STAFF.senior).setRole(STAFF.reviewer2, "reviewer", "undo");
+    await settings(STAFF.senior).deactivate(STAFF.reviewer2, "left");
+    await settings(STAFF.senior).reactivate(STAFF.reviewer2, "back");
+    expect((await settings(STAFF.admin).staff()).find((m) => m.user_id === STAFF.senior)!.email).toBe("senior@…");
+  });
+
+  it.each<[string, () => Promise<unknown>, SettingsErrorCode]>([
+    ["an admin editing a setting", () => settings(STAFF.admin).setConfig("batch_size", 30, "x"), "forbidden"],
+    ["the locked region blur", () => settings(STAFF.senior).setConfig("region_blur_enabled", true, "x"), "locked"],
+    ["a value out of range", () => settings(STAFF.senior).setConfig("batch_size", 999, "x"), "invalid"],
+    ["no reason", () => settings(STAFF.senior).setConfig("batch_size", 30, " "), "needs_reason"],
+    ["a reviewer listing staff", () => settings(STAFF.reviewer).staff(), "forbidden"],
+    ["reactivating an active member", () => settings(STAFF.senior).reactivate(STAFF.admin, "x"), "already_active"],
+    ["deactivating without a reason", () => settings(STAFF.senior).deactivate(STAFF.admin, " "), "needs_reason"],
+    ["demoting yourself", () => settings(STAFF.senior).setRole(STAFF.senior, "admin", "x"), "self"],
+    ["an unknown member", () => settings(STAFF.senior).deactivate(randomUUID(), "x"), "not_found"],
+  ])("%s -> %s", async (_, call, code) => {
+    const error: unknown = await call().then(() => null, (e: unknown) => e);
+    expect(error).toBeInstanceOf(SettingsError);
+    expect((error as SettingsError).code).toBe(code);
   });
 });

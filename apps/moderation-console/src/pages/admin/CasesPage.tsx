@@ -12,7 +12,7 @@ import { adminCopy as c } from "../../copy/admin";
 import { reviewCopy } from "../../copy/review";
 import { useNow } from "../review/context";
 import { AT_RISK } from "../review/QueuePage";
-import { AdminShell, caseDue, ChipSelect, KindPill, LanePill, rowLane, useAdmin } from "./context";
+import { AdminShell, caseDue, ChipSelect, KindPill, LanePill, pct, rowLane, useAdmin } from "./context";
 
 const POLL_MS = 30_000;
 const TABS = ["all", "urgent", "standard", "appeals", "patterns"] as const;
@@ -25,6 +25,8 @@ function summary(r: CaseRow): string {
   const target = r.target_kind === "post" && r.audience ? c.postIn[r.audience] : r.target_kind ? c.targets[r.target_kind] : "";
   if (r.kind === "prohibited_media")
     return [target, r.prohibited_group && reviewCopy.groups[r.prohibited_group].he, c.row.level3].filter(Boolean).join(" · ");
+  if (r.kind === "abuse_pattern" && r.pattern)
+    return c.pattern.summary(r.pattern.reports_filed, r.pattern.window_days, pct(r.pattern.dismissed_ratio));
   if (r.kind === "penalty_appeal")
     return [r.appeal_penalty && c.penalties[r.appeal_penalty], r.rule_key && c.rules[r.rule_key]].filter(Boolean).join(" · ");
   return [target, r.excerpt && c.quote(r.excerpt, r.excerpt.length >= 80)].filter(Boolean).join(" · ");

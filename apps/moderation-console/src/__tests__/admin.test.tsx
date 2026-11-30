@@ -125,6 +125,8 @@ const adminCase = (over: Partial<AdminCase>): AdminCase => ({
   reporter: null,
   prohibited: null,
   pattern: null,
+  pattern_reports: null,
+  pattern_false_reporting: null,
   sibling_reports: [],
   ladder: null,
   notes: [],
@@ -215,4 +217,47 @@ it("a message case cannot be decided until its transcript loads", async () => {
   fireEvent.click(button(c.error.retry));
   await waitFor(() => expect(button(c.decide.dismiss).disabled).toBe(false));
   expect(screen.queryByText(c.transcript.failed)).toBeNull();
+});
+
+describe("pattern case decisions", () => {
+  const pattern = {
+    reports_filed: 12, reports_dismissed: 11, reports_upheld: 1, dismissed_ratio: 0.92, users_reported: 1, top_user_reports: 12,
+    message_requests_sent: 0, window_days: 30, since: new Date().toISOString(),
+    thresholds: { reports_filed_min: 10, decided_min: 5, dismissed_ratio_min: 0.8, message_requests_min: null },
+  };
+  const patternCase = (proposal: "warning" | "suspension_24h") =>
+    adminCase({
+      kind: "abuse_pattern",
+      subject_user_id: "u1",
+      subject: {
+        display_name: "Dan", account_status: "active", suspended_until: null, active_strikes: proposal === "warning" ? 0 : 1,
+        ladder_proposal: proposal, actions_total: 0, open_cases: 1, created_at: new Date().toISOString(), next_strike_expiry: null,
+        last_decisions: [], reports_90d: { filed: 12, filed_dismissed_ratio: 0.92, received: 0, received_upheld: 0 },
+      },
+      pattern,
+      pattern_reports: [{ created_at: new Date().toISOString(), category: "spam", target_name: "Avi", outcome: "dismissed_no_women" }],
+      pattern_false_reporting: { open_cases: 0, active_strikes: proposal === "warning" ? 0 : 1 },
+    });
+  it.each([
+    [c.decide.dismiss, { type: "dismiss" }],
+    [c.pattern.falseCase, { type: "false_report" }],
+  ])("%s sends %j", async (label, payload) => {
+    const decide = vi.fn(async () => ({ resolution: "dismissed" }));
+    renderCase("admin", fakeAdmin({ get: async () => patternCase("warning"), decide }));
+    expect(await screen.findByText(c.pattern.outcomes.dismissed_no_women)).toBeTruthy();
+    fireEvent.click(button(label));
+    await waitFor(() => expect(decide).toHaveBeenCalledWith("c1", payload));
+  });
+
+  it.each(["warning", "suspension_24h"] as const)("warn opens the penalty dialog on false_reporting only (proposal %s)", async (proposal) => {
+    const decide = vi.fn(async () => ({ resolution: "penalized" }));
+    renderCase("admin", fakeAdmin({ get: async () => patternCase(proposal), decide }));
+    fireEvent.click(await screen.findByRole("button", { name: c.pattern.warn }));
+    expect(decide).not.toHaveBeenCalled();
+    expect((screen.getByRole("radio", { name: c.rules.false_reporting }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByRole("radio", { name: c.rules.harassment })).toBeNull();
+    expect(screen.queryByRole("radio", { name: c.rules.physical_threat })).toBeNull();
+    fireEvent.click(button(c.penaltyDialog.apply(c.penalties[proposal])));
+    await waitFor(() => expect(decide).toHaveBeenCalledWith("c1", expect.objectContaining({ type: "ladder", rule_key: "false_reporting" })));
+  });
 });
