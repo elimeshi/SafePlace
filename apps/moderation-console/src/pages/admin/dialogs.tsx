@@ -4,6 +4,7 @@ import {
   LADDER_RULES,
   type CaseDecision,
   type DirectRule,
+  type LadderRule,
   type LadderStep,
   type RuleKey,
   type TargetKind,
@@ -64,6 +65,7 @@ export interface PenaltyTarget {
 export function PenaltyDialog({
   target,
   initialRule = null,
+  only,
   busy,
   error,
   onClose,
@@ -71,6 +73,8 @@ export function PenaltyDialog({
 }: {
   target: PenaltyTarget;
   initialRule?: RuleKey | null;
+  /** The one ladder rule on offer (a pattern case's warning: false_reporting). */
+  only?: LadderRule;
   busy?: boolean;
   /** A server refusal shown in place; the dialog keeps what was typed. */
   error?: string | null;
@@ -145,10 +149,10 @@ export function PenaltyDialog({
     >
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 300px", gap: 22 }}>
         <div style={column}>
-          <RuleList rule={rule} onChange={setRule} />
+          <RuleList rules={only && [only]} rule={rule} onChange={setRule} />
         </div>
         <div style={column}>
-          <RuleList direct rule={rule} onChange={setRule} />
+          {!only && <RuleList direct rule={rule} onChange={setRule} />}
                 <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 10 }}>
                   {isDirect(rule) ? (
                     <>

@@ -10,6 +10,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@safeplace/api-client";
 import {
   AdminError,
+  type AbusePattern,
+  type PatternReport,
   DEFAULT_LADDER,
   supabaseAdminApi,
   type AdminApi,
@@ -93,14 +95,19 @@ const CASE_ROW_KEYS = keys<CaseRow>({
   id: true, kind: true, lane: true, status: true, created_at: true, sla_due_at: true, resolved_at: true,
   resolution: true, subject_user_id: true, subject_name: true, target_kind: true, report_category: true,
   rule_key: true, appeal_penalty: true, media_count: true, taken: true, taken_by_me: true, taken_until: true,
-  excerpt: true, audience: true, sibling_count: true, taken_by_name: true, prohibited_group: true,
+  excerpt: true, audience: true, sibling_count: true, taken_by_name: true, prohibited_group: true, pattern: true,
 });
 const CASE_KEYS = keys<AdminCase>({
   id: true, kind: true, lane: true, status: true, created_at: true, sla_due_at: true, resolved_at: true,
   resolution: true, taken: true, taken_by_me: true, taken_until: true, subject_user_id: true, subject: true,
   target_kind: true, content: true, text: true, media: true, media_waiting: true, report: true, reporter: true,
-  prohibited: true, appeal: true, pattern: true, sibling_reports: true, ladder: true, notes: true,
+  prohibited: true, appeal: true, pattern: true, pattern_reports: true, pattern_false_reporting: true, sibling_reports: true, ladder: true, notes: true,
 });
+const PATTERN_KEYS = keys<AbusePattern>({
+  reports_filed: true, reports_dismissed: true, reports_upheld: true, dismissed_ratio: true, users_reported: true,
+  top_user_reports: true, message_requests_sent: true, window_days: true, since: true, thresholds: true,
+});
+const PATTERN_REPORT_KEYS = keys<PatternReport>({ created_at: true, category: true, target_name: true, outcome: true });
 const SUBJECT_KEYS = keys<NonNullable<AdminCase["subject"]>>({
   display_name: true, account_status: true, suspended_until: true, active_strikes: true, ladder_proposal: true,
   actions_total: true, open_cases: true, created_at: true, next_strike_expiry: true, last_decisions: true,
@@ -230,6 +237,23 @@ describe("cases through the wrapper", () => {
     await senior.decideAppeal(appealCase, "overturn", null, "context");
     expect(await raw(`select account_status from public.profiles where id = $1`, [u])).toEqual([{ account_status: "active" }]);
   });
+});
+
+it("a pattern case: list row and view carry the numbers; false_report opens a case against the subject", async () => {
+  const [u, target] = [await user("Pattern Subject"), await user("Pattern Target")];
+  for (let i = 0; i < 10; i++) {
+    const c = await report("post", await post(target));
+    await raw(`update moderation.conduct_cases set status = 'resolved', resolution = 'dismissed' where id = $1`, [c]);
+    await raw(`update public.reports set reporter_id = $1 where id = (select report_id from moderation.conduct_cases where id = $2)`, [u, c]);
+  }
+  await db.asService((q) => q.query(`select moderation.run_abuse_signals()`));
+  const row = (await admin.list()).find((r) => r.kind === "abuse_pattern" && r.subject_user_id === u)!;
+  expect(sorted(row.pattern)).toEqual(PATTERN_KEYS);
+  await admin.take(row.id);
+  const view = await admin.get(row.id);
+  expect(view.pattern_reports!.map(sorted)).toEqual(Array(10).fill(PATTERN_REPORT_KEYS));
+  expect(view.pattern_reports![0]).toMatchObject({ target_name: "Pattern Target", outcome: "dismissed", category: "harassment" });
+  expect(await admin.decide(row.id, { type: "false_report" })).toMatchObject({ resolution: "false_report" });
 });
 
 describe("users and audit through the wrapper", () => {

@@ -4,7 +4,7 @@
  * which Eli signs off before ship. Rule names are moderation.rules.name_he (§10 q4).
  */
 import type { PenaltyType } from "@safeplace/visibility-policy";
-import type { AdminErrorCode, Audience, CaseKind, CaseLane, TargetKind } from "../api/admin";
+import type { AdminErrorCode, Audience, CaseKind, CaseLane, ReportOutcome, TargetKind } from "../api/admin";
 
 const MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
 /** "השנייה", "הרביעית" are in the lab; the rest are not. */
@@ -474,6 +474,33 @@ export const adminCopy = {
     yesterday: "אתמול",
     /** Not in the lab. */
     days: (n: number) => `${n} ימים`,
+  },
+  /** Lab aCasePattern (fork 21) and its aCases row. */
+  pattern: {
+    banner: "התיק נפתח כי משתמש עבר סף שהוגדר. שום פעולה לא ננקטה נגד אף אחד באופן אוטומטי.",
+    filed: (days: number) => `דיווחים שהגיש · ${days} יום`,
+    dismissed: "נדחו",
+    threshold: (v: string) => `הסף: ${v}`,
+    users: "משתמשים שדווחו",
+    topUser: (n: number) => `${n} מהדיווחים על אותו משתמש`,
+    upheld: "הוכרעו כמוצדקים",
+    columns: { date: "תאריך", whom: "על מי", category: "קטגוריה", outcome: "תוצאה" },
+    outcomes: {
+      dismissed: "נדחה",
+      dismissed_no_women: "נדחה · התמונה ללא נשים",
+      /** Not in the lab. */
+      false_report: "דיווח כוזב",
+      upheld_removed: "אושר · הוסר",
+      /** Not in the lab. */
+      upheld: "אושר",
+      /** Not in the lab. */
+      pending: "ממתין להכרעה",
+      unknown: "—",
+    } satisfies Record<ReportOutcome, string>,
+    /** Lab aCases: "23 דיווחים ב-30 יום · 91% נדחו". */
+    summary: (n: number, days: number, pct: number | null) => `${n} דיווחים ב-${days} יום${pct === null ? "" : ` · ${pct}% נדחו`}`,
+    warn: "אזהרה",
+    falseCase: "פתיחת תיק דיווח כוזב",
   },
 } as const;
 

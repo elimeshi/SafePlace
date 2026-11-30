@@ -4,7 +4,7 @@
  * Names and text are the lab's fictional samples. No media anywhere: admins
  * only ever get chips (fork 2).
  */
-import type { AdminApi, AdminCase, AuditRow, CaseRow, MessageContext, UserPage } from "../api/admin";
+import type { AbusePattern, AdminApi, AdminCase, AuditRow, CaseRow, MessageContext, PatternReport, UserPage } from "../api/admin";
 import { AdminError } from "../api/admin";
 import type { AdminPreset } from "../pages/admin/context";
 
@@ -39,6 +39,30 @@ const CROWS: Row[] = [
   ["appeals", "penalty_appeal", "משתמש לדוגמה", null, null, 60, 4200, { penalty: "warning", rule: "spam" }],
 ];
 
+// Lab aCasePattern: 23 filed in 30 days, 91% dismissed, 2 users (21 on one), 2 upheld.
+const PATTERN: AbusePattern = {
+  reports_filed: 23,
+  reports_dismissed: 21,
+  reports_upheld: 2,
+  dismissed_ratio: 0.91,
+  users_reported: 2,
+  top_user_reports: 21,
+  message_requests_sent: 0,
+  window_days: 30,
+  since: ago(30 * 1440),
+  thresholds: { reports_filed_min: 10, decided_min: 5, dismissed_ratio_min: 0.8, message_requests_min: null },
+};
+const PATTERN_REPORTS: PatternReport[] = (
+  [
+    ["2026-11-14", "אברהם כהן", "contains_women", "dismissed_no_women"],
+    ["2026-11-13", "אברהם כהן", "misinformation", "dismissed"],
+    ["2026-11-13", "אברהם כהן", "harassment", "dismissed"],
+    ["2026-11-11", "משה גרין", "spam", "upheld_removed"],
+    ["2026-11-10", "אברהם כהן", "other", "dismissed"],
+    ["2026-11-09", "אברהם כהן", "contains_women", "dismissed"],
+  ] as const
+).map(([d, name, category, outcome]) => ({ created_at: iso(`${d}T10:00:00`), target_name: name, category, outcome }));
+
 const cases = (): CaseRow[] =>
   CROWS.map(([lane, kind, name, target, category, a, left, x = {}], i) => ({
     id: `C-${2041 + i}`,
@@ -64,6 +88,7 @@ const cases = (): CaseRow[] =>
     sibling_count: x.siblings ?? 0,
     taken_by_name: x.taken ? (x.taken === "mine" ? "אלי מ." : x.taken) : null,
     prohibited_group: x.group ?? null,
+    pattern: kind === "abuse_pattern" ? PATTERN : null,
   }));
 
 type Subject = NonNullable<AdminCase["subject"]>;
@@ -125,6 +150,8 @@ const base = (id: string, over: Partial<AdminCase>): AdminCase => ({
   prohibited: null,
   appeal: null,
   pattern: null,
+  pattern_reports: null,
+  pattern_false_reporting: null,
   sibling_reports: [
     { id: "C-2039", category: "harassment", created_at: ago(180) },
     { id: "C-2033", category: "other", created_at: at(1, 18, 20) },
@@ -225,6 +252,21 @@ function caseFor(name: string): AdminCase {
       const k = appeal(false);
       return { ...k, pattern: { system: true, media_restored: true }, appeal: { ...k.appeal!, note: "media restored on classification appeal" } };
     }
+    case "aCasePattern":
+      return base("C-2030", {
+        kind: "abuse_pattern",
+        created_at: ago(240),
+        subject: subject("שלמה דרעי", 0, "warning", { reports_90d: { filed: 23, filed_dismissed_ratio: 0.91, received: 0, received_upheld: 0 } }),
+        target_kind: null,
+        content: null,
+        text: null,
+        report: null,
+        reporter: null,
+        sibling_reports: [],
+        pattern: PATTERN,
+        pattern_reports: PATTERN_REPORTS,
+        pattern_false_reporting: { open_cases: 0, active_strikes: 0 },
+      });
     case "aBanConfirm":
       return base("C-2044", { subject: subject("יעקב פרידמן", 3, "permanent_ban") });
     case "aMinors":

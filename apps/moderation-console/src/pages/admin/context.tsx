@@ -83,6 +83,8 @@ export function when(at: string, now: number, seconds = false): string {
 }
 /** Case numbers: the lab's "C-2041" are uuids here; the first 8 characters identify one. */
 export const shortId = (id: string) => (id.length > 8 ? id.slice(0, 8) : id);
+/** A 0..1 ratio as a whole percent; null stays null. */
+export const pct = (r: number | null) => (r === null ? null : Math.round(r * 100));
 
 // --- pills and chips ---
 export const LanePill = ({ lane }: { lane: CaseLane | "patterns" }) => (

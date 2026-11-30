@@ -69,6 +69,8 @@ export interface CaseRow {
   sibling_count: number;
   taken_by_name: string | null;
   prohibited_group: ProhibitedGroup | null;
+  /** abuse_pattern rows only. */
+  pattern: AbusePattern | null;
 }
 
 export type Audience = "public" | "followers_only" | "group" | "family_space";
@@ -159,9 +161,45 @@ export interface AdminCase {
    */
   pattern: ({ system?: boolean; media_restored?: boolean } & Record<string, unknown>) | null;
   sibling_reports: { id: string; category: string; created_at: string }[];
+  /** abuse_pattern only: the subject's last 10 reports filed, newest first. */
+  pattern_reports: PatternReport[] | null;
+  /** abuse_pattern only: the subject's open false-reporting cases and active false_reporting strikes. */
+  pattern_false_reporting: { open_cases: number; active_strikes: number } | null;
   /** moderation_config.ladder; DEFAULT_LADDER only when absent. */
   ladder: LadderStep[] | null;
   notes: { by_name: string | null; at: string; text: string }[];
+}
+
+/**
+ * An abuse_pattern case's numbers (moderation.user_abuse_signals) and the
+ * thresholds they crossed (fork 21). Numbers only, never a list of people.
+ * A type (not an interface) so it fits AdminCase.pattern's record.
+ */
+export type AbusePattern = {
+  reports_filed: number;
+  reports_dismissed: number;
+  reports_upheld: number;
+  /** Dismissed / decided; null while none is decided. */
+  dismissed_ratio: number | null;
+  users_reported: number;
+  top_user_reports: number;
+  message_requests_sent: number;
+  window_days: number;
+  since: string;
+  thresholds: {
+    reports_filed_min: number;
+    decided_min: number;
+    dismissed_ratio_min: number;
+    message_requests_min: number | null;
+  };
+};
+export type ReportOutcome = "pending" | "dismissed" | "dismissed_no_women" | "false_report" | "upheld" | "upheld_removed" | "unknown";
+export interface PatternReport {
+  created_at: string;
+  category: string;
+  /** The reported user; null while undecided or when the content is gone. */
+  target_name: string | null;
+  outcome: ReportOutcome;
 }
 
 export interface TranscriptMessage {
