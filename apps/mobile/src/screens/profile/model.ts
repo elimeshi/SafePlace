@@ -33,7 +33,7 @@ export interface ProfileVM {
 export interface PersonVM {
   userId: string;
   name: string;
-  /** Fixtures only: my_follow_list returns no bio (see the slice report). */
+  /** The person's bio (my_follow_list), one line. */
   subtitle?: string;
   avatar: AvatarVM;
 }

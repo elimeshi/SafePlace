@@ -36,6 +36,7 @@ export type FollowListKind = "following" | "followers";
 export interface Person {
   userId: string;
   displayName: string;
+  bio: string | null;
   /** null: no photo, or withheld from the caller. */
   avatarMediaId: string | null;
   avatarFiltered: boolean;
@@ -60,6 +61,7 @@ export async function getMyFollowList(
     (data ?? []) as Array<{
       user_id: string;
       display_name: string;
+      bio: string | null;
       avatar_media_id: string | null;
       avatar_filtered: boolean;
       avatar_preset: AvatarPreset | null;
@@ -68,6 +70,7 @@ export async function getMyFollowList(
   ).map((r) => ({
     userId: r.user_id,
     displayName: r.display_name,
+    bio: r.bio,
     avatarMediaId: r.avatar_media_id,
     avatarFiltered: r.avatar_filtered,
     avatarPreset: r.avatar_preset,
@@ -88,4 +91,11 @@ export async function follow(supabase: SupabaseClient, userId: string, targetId:
 export async function unfollow(supabase: SupabaseClient, userId: string, targetId: string): Promise<void> {
   const { error } = await supabase.from("follows").delete().eq("follower_id", userId).eq("followed_id", targetId);
   if (error) throw new Error(`unfollow: ${error.message}`);
+}
+
+/** The personal-area saved number: only saves whose post the caller can still see (matches getSavedPosts). */
+export async function getSavedCount(supabase: SupabaseClient): Promise<number> {
+  const { data, error } = await supabase.rpc("my_saved_count");
+  if (error) throw new Error(`getSavedCount: ${error.message}`);
+  return Number(data ?? 0);
 }

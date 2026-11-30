@@ -8,6 +8,7 @@ import {
   getProfileCard,
   getProfileGrid,
   getProfilePosts,
+  getSavedCount,
   getSavedPosts,
   getSignedMediaUrl,
   likePost,
@@ -112,7 +113,7 @@ export async function createPersonalApi(supabase: SupabaseClient, userId: string
       const page = await getMyFollowList(supabase, kind, cursor);
       const urls = await Promise.all(page.items.map((p) => signAvatar(supabase, avatarMediaToSign(p))));
       return {
-        items: page.items.map((p, i) => ({ userId: p.userId, name: p.displayName, avatar: avatarOf(p, urls[i] ?? null) })),
+        items: page.items.map((p, i) => ({ userId: p.userId, name: p.displayName, subtitle: p.bio ?? undefined, avatar: avatarOf(p, urls[i] ?? null) })),
         cursor: page.nextCursor,
       };
     },
@@ -120,13 +121,7 @@ export async function createPersonalApi(supabase: SupabaseClient, userId: string
       const page = await getSavedPosts(supabase, cursor);
       return { items: await hydrateEntries(supabase, viewer, asFeedItems(page.items)), cursor: page.nextCursor };
     },
-    async savedCount() {
-      // shortcut: counts the caller's own save rows, so a save whose post became invisible still counts until
-      // saved_posts drops it; upgrade to a count from saved_posts if the number must match the list exactly.
-      const { count, error } = await supabase.from("post_saves").select("post_id", { count: "exact", head: true }).eq("user_id", userId);
-      if (error) throw new Error(`savedCount: ${error.message}`);
-      return count ?? 0;
-    },
+    savedCount: () => getSavedCount(supabase),
     follow: (targetId) => follow(supabase, userId, targetId),
     unfollow: (targetId) => unfollow(supabase, userId, targetId),
     block: (targetId) => blockUser(supabase, userId, targetId),

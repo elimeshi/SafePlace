@@ -139,6 +139,16 @@ create function public.saved_posts(
   limit least(coalesce(p_limit, 20), 50);
 $$;
 
+-- The personal-area number: the caller's saves whose post they can still see
+-- (the same posts RLS as saved_posts), so it always matches the list.
+create function public.my_saved_count()
+  returns integer language sql stable security invoker set search_path = '' as $$
+  select count(*)::int
+    from public.post_saves s
+    join public.posts p on p.id = s.post_id
+   where s.user_id = auth.uid() and p.status = 'published';
+$$;
+
 -- --- my follow lists ---------------------------------------------------------------
 -- Mirror of canViewFollowList: no target parameter exists, so nobody can ask
 -- for another user's list. Joined to profiles_visible, so blocked, banned and
@@ -151,6 +161,7 @@ create function public.my_follow_list(
 ) returns table (
   user_id uuid,
   display_name text,
+  bio text,
   avatar_media_id uuid,
   avatar_filtered boolean,
   avatar_preset text,
@@ -161,7 +172,7 @@ begin
     raise exception 'my_follow_list: unknown kind %', p_kind using errcode = '22023';
   end if;
   return query
-  select pv.id, pv.display_name, pv.avatar_media_id, pv.avatar_filtered, pv.avatar_preset, e.created_at
+  select pv.id, pv.display_name, pv.bio, pv.avatar_media_id, pv.avatar_filtered, pv.avatar_preset, e.created_at
     from (
       select case when p_kind = 'following' then f.followed_id else f.follower_id end as uid, f.created_at
         from public.follows f
@@ -263,6 +274,7 @@ revoke all on function
   public.profile_posts(uuid, timestamptz, uuid, integer),
   public.profile_grid(uuid, timestamptz, uuid, integer),
   public.saved_posts(timestamptz, uuid, integer),
+  public.my_saved_count(),
   public.my_follow_list(text, timestamptz, uuid, integer),
   public.group_count(uuid),
   public.profile_card(uuid)
@@ -275,6 +287,7 @@ grant execute on function
   public.profile_posts(uuid, timestamptz, uuid, integer),
   public.profile_grid(uuid, timestamptz, uuid, integer),
   public.saved_posts(timestamptz, uuid, integer),
+  public.my_saved_count(),
   public.my_follow_list(text, timestamptz, uuid, integer),
   public.group_count(uuid),
   public.profile_card(uuid)

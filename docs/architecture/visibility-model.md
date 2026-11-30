@@ -312,6 +312,16 @@ The guards that enforce it:
 | media whose parent was removed or kept | everyone, the uploader included | `media_items_parent_live` (mirror of `parentGone`) |
 | banned users in counts | not counted while banned; counts answer app readers only | `follower_count` and the other counts |
 
+### 4c. Profile surfaces (Phase 5a, ADR 0026)
+
+| Surface | How it is enforced |
+|---|---|
+| Profile header (`profile_card`) | One `visibility.profile_visible` predicate: missing, deleted, banned or blocked either way is a single `unavailable` state. Avatar through `profiles_visible` (`avatar_permitted`); a filtered photo renders exactly like no photo (legal #17). Numbers only (invariant #5); NULL for an unavailable profile. |
+| Profile posts and grid | `posts` RLS plus `visibility.is_profile_post` (profile source, published, not removed, no Family Space audience, so the Family Space lift never reaches a profile). The grid shows only media the viewer may see (`media_items_visible`, not filtered). |
+| Saved posts, people lists | The caller's own rows only (`post_saves`, `follows`); joined through `posts` RLS / `profiles_visible`. `my_follow_list` has no target parameter. |
+| Gender and privacy columns | Column grants: another user's gender and privacy settings are not readable by clients; server rules read them as SECURITY DEFINER. |
+| Avatar upload | `media_items` row with `profile_id` (insert trigger enqueues classification, invariant #8); others see the initial until it resolves. |
+
 ## 5. Defaults vs. rules — why the distinction is load-bearing
 
 From the master spec's legal framing (§3.6): a default is legally and

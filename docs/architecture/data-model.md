@@ -263,3 +263,23 @@ through `console.*`.
 
 **Not built in 8a:** `moderation.abuse_signals` and the dashboards, settings and
 staff RPCs (8b).
+
+## Phase 5a implementation notes (migrations `20261130100000` … `20261130100300`)
+
+- **Column privacy on `profiles` (ADR 0026).** Clients may select only `id,
+  display_name, bio, avatar_media_id, avatar_preset, created_at, account_status` of
+  other users, and update only `display_name, bio, avatar_media_id, avatar_preset,
+  default_post_exposure, who_can_follow, discoverable_in_search` of their own row. The
+  owner reads everything through `public.my_profile()`; `profiles_visible.gender` is
+  the caller's own or NULL. `follow_suggestions` became SECURITY DEFINER with its row
+  rules written out.
+- **New columns and checks:** `profiles.avatar_preset` (`p01`…`p12`, code-drawn, not
+  media), at most one of photo and preset, `display_name` 2–30, `bio` ≤ 300.
+- **Read paths:** `profile_card`, `profile_posts`, `profile_grid`, `saved_posts`,
+  `my_saved_count`, `my_follow_list` (own lists only), `my_blocked_users`, `group_count`;
+  predicates `visibility.profile_visible`, `visibility.is_profile_post`,
+  `visibility.can_follow`. Counts are NULL for a profile the caller cannot see.
+- **Triggers:** `blocks_after_insert` deletes follows both ways (ADR 0027);
+  `profiles_avatar_replaced` deletes the previous avatar row unless it is removed or
+  held (ADR 0024).
+- Parity: `packages/db-testing` `profile.parity.test.ts`, `personal-area.test.ts`.

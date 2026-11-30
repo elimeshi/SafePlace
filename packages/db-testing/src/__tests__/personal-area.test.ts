@@ -14,6 +14,7 @@ import {
   getMyBlockedUsers,
   getMyFollowList,
   getProfileCard,
+  getSavedCount,
   getSavedPosts,
   savePost,
   setAvatarPhoto,
@@ -152,9 +153,12 @@ it("saved posts: newest saved first; a post whose author is blocked drops out", 
   await savePost(c(U.ana), U.ana, p1);
   await savePost(c(U.ana), U.ana, p2);
   expect((await getSavedPosts(c(U.ana))).items.map((p) => p.id)).toEqual([p2, p1]);
+  expect(await getSavedCount(c(U.ana))).toBe(2);
   await blockUser(c(U.ana), U.ana, U.dan);
   const page = await getSavedPosts(c(U.ana));
   expect(page.items.map((p) => [p.id, p.text, Boolean(p.savedAt)])).toEqual([[p1, "one", true]]);
+  // The number matches the list: an invisible save is not counted.
+  expect(await getSavedCount(c(U.ana))).toBe(1);
 });
 
 it("buildViewerContext reads the caller's gender through my_profile", async () => {
