@@ -28,10 +28,11 @@ import {
   type PostCardSource,
 } from "@safeplace/ui";
 import { contentNoticeProps } from "@/lib/contentNotice";
+import { SignedImage } from "@/lib/SignedImage";
 import { theme } from "@/lib/theme";
 import { postCopy } from "./copy";
 import type { PostBackend, PostView, ScreenData } from "./data";
-import { formatRelativeTime, mentionFor, ownMediaStrip, presentMedia } from "./model";
+import { formatRelativeTime, mentionFor, ownMediaStrip, presentMedia, type MediaPresentation } from "./model";
 import { usePostController, type DevInit } from "./usePostController";
 import { useRestriction } from "@/screens/restriction/context";
 import { BlockConfirmSheet } from "@/screens/profile/parts";
@@ -98,7 +99,11 @@ export function PostScreen({ backend, postId, onBack, onOpenPost, renderMedia, d
   const targets = view.shareTargets;
 
   const cardSource: PostCardSource | undefined = view.source;
-  const mediaSlot = media.kind === "image" ? renderMedia?.(media.url ?? "") : media.kind === "filtered" ? <></> : undefined;
+  const image = (m: MediaPresentation): ReactNode =>
+    m.kind !== "image" || !m.url || !m.mediaId ? undefined
+    : renderMedia ? renderMedia(m.url)
+    : <SignedImage mediaId={m.mediaId} uri={m.url} resign={backend.resignMedia} style={{ width: "100%", height: "100%" }} resizeMode="cover" />;
+  const mediaSlot = media.kind === "image" ? image(media) : media.kind === "filtered" ? <></> : undefined;
 
   const sheet = c.sheet;
   const commentOf = (id: string): Comment | undefined => c.comments.threads.flatMap((t) => [t.comment, ...t.replies]).find((x) => x.id === id);
@@ -119,8 +124,7 @@ export function PostScreen({ backend, postId, onBack, onOpenPost, renderMedia, d
           likes={cm.likeCount}
           liked={cm.viewerLiked}
           highlighted={c.replyTo?.commentId === cm.id || devInit?.highlightCommentId === cm.id}
-          mediaUri={m.kind === "image" && !renderMedia ? m.url : undefined}
-          mediaSlot={m.kind === "image" ? renderMedia?.(m.url ?? "") : undefined}
+          mediaSlot={image(m)}
           mediaFiltered={m.kind === "filtered"}
           filteredLabel={m.removed ? restrictionCopy.removedMedia.title : m.processing ? contentCopy.processingStrip : undefined}
           onLike={() => c.toggleCommentLike(cm)}

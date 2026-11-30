@@ -20,6 +20,7 @@
     "@safeplace/visibility-policy": "workspace:*"
   },
   "devDependencies": {
+    "@safeplace/moderation-console": "workspace:*",
     "@supabase/supabase-js": "^2.45.0",
     "@types/node": "^22.0.0",
     "sharp": "^0.34.0",

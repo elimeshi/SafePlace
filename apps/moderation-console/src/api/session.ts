@@ -1,7 +1,7 @@
 /**
  * The console's data access for sign-in and the staff session. Screens talk to
- * `ConsoleSessionApi` only, so Task 10's @safeplace/console-client can replace
- * the Supabase implementation below without touching a screen.
+ * `ConsoleSessionApi` only; packages/db-testing console-client-contract.test.ts
+ * runs the Supabase implementation below against the real SQL.
  */
 import type { SupabaseClient } from "@safeplace/api-client";
 import type { StaffRole } from "@safeplace/visibility-policy";

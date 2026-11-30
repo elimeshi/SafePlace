@@ -20,6 +20,7 @@ it.each([
   ["55P03", "a sibling report is taken by someone else", "stale"],
   ["P0002", "case not found", "not_found"],
   ["55000", "case already resolved", "resolved"],
+  ["55000", "no classified media without an open task to send", "invalid"],
   ["55P03", "case is taken by someone else", "taken_by_other"],
   [undefined, "Failed to fetch", "network"],
 ])("Postgres %s (%s) maps to %s", (code, message, expected) => {

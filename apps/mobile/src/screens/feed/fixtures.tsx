@@ -264,5 +264,6 @@ export function createFixtureApi(scene: FixtureScene): FeedApi {
     shareToGroup: ok,
     removeMedia: ok,
     appeal: ok,
+    resignMedia: () => Promise.resolve(null),
   };
 }

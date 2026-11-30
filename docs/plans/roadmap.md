@@ -67,8 +67,8 @@ custom SMTP and the email-confirm deep link (backlog §D), encrypted session sto
 
 | # | Phase | Why here |
 |---|---|---|
-| 8 | **Admin and human-review portal** (spec 07) | Planned and locked 2026-11-22 (`docs/plans/phase-8-admin-portal.md`). 8a in progress. Closes pilot blocker 2. |
-| 5a | **Personal area + content-filter settings + blocks** (05, part of 06) | Eli 2026-11-22. Personal area and public profile (including "user unavailable" for banned users), avatar upload through the pipeline, saved posts, counts; per-group content-filter controls with double confirm; sign out; block list; privacy basics. Closes pilot blocker 1 and the Phase 8 handoff items. **Built and verified 2026-11-30 on `phase-5a-personal`** (includes `phase-8-admin`); hosted migrations and the device pass are pending (`docs/plans/phase-5a-personal-area.md` progress log). |
+| 8 | **Admin and human-review portal** (spec 07) | Planned and locked 2026-11-22 (`docs/plans/phase-8-admin-portal.md`). 8a built and verified 2026-11-30 on `phase-8-admin` (migrations applied to hosted 2026-11-30; dashboard steps and open questions in the plan's progress log). Closes pilot blocker 2. |
+| 5a | **Personal area + content-filter settings + blocks** (05, part of 06) | Eli 2026-11-22. Personal area and public profile (including "user unavailable" for banned users), avatar upload through the pipeline, saved posts, counts; per-group content-filter controls with double confirm; sign out; block list; privacy basics. Closes pilot blocker 1 and the Phase 8 handoff items. **Built and verified 2026-11-30 on `phase-5a-personal`** (includes `phase-8-admin`); migrations applied to hosted 2026-11-30; the device pass is pending (`docs/plans/phase-5a-personal-area.md` progress log). |
 | P | **Production plumbing** (no design) | Deploy and schedule the classification worker; separate prod Supabase; app builds; error monitoring; web host for the console and copy-link. Closes pilot blocker 3. |
 | — | *Decision point:* small closed pilot, or continue straight on | Decide after 5a and P. |
 | 5b | Groups and Family Spaces (04, 05 §5) | Invites, mutual consent, space admin control. |

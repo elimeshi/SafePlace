@@ -329,7 +329,9 @@ export function adminErrorCode(error: { code?: string; message?: string }): Admi
     case "23503":
       return "not_found";
     case "55000":
-      return "resolved";
+      // "already resolved/decided/appealed"; other wrong-state refusals (nothing to send,
+      // subject gone) leave the case open, so they must not read as "resolved".
+      return /already/i.test(msg) ? "resolved" : "invalid";
     case "55P03":
       return /sibling/i.test(msg) ? "stale" : "taken_by_other";
     default:

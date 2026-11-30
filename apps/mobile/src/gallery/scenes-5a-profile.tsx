@@ -42,6 +42,7 @@ const PHOTO = (scene: string): AvatarVM => ({ uri: `fixture:${scene}`, preset: n
 const INITIAL: AvatarVM = { uri: null, preset: null };
 
 const actions: FeedPostActions = {
+  resignMedia: () => Promise.resolve(null),
   open: noop,
   openAuthor: noop,
   openSource: noop,

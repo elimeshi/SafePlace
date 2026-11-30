@@ -60,6 +60,8 @@ export interface PersonalApi {
   copyLinkFor(item: PostItem): string | null;
   /** The viewer's own media (uploader notice): remove it, or appeal its classification. */
   removeMedia(mediaId: string): Promise<void>;
+  /** A fresh signed URL after the old one expired (phase-8 b171cd4; null when no longer permitted). */
+  resignMedia(mediaId: string): Promise<string | null>;
   appeal(mediaId: string): Promise<void>;
 }
 
@@ -132,6 +134,7 @@ export async function createPersonalApi(supabase: SupabaseClient, userId: string
     reportPost: (postId, categoryIndex, details) => report("post", postId, categoryIndex, details),
     copyLinkFor: (item) => getCopyLink(viewer, item, linkBaseUrl),
     removeMedia: (mediaId) => removeMedia(supabase, mediaId),
+    resignMedia: async (mediaId) => (await getSignedMediaUrl(supabase, mediaId)).url,
     async appeal(mediaId) {
       await appealClassification(supabase, mediaId);
     },

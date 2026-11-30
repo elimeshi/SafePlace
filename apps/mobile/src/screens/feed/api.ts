@@ -8,6 +8,7 @@ import {
   fetchOwnRecentPosts,
   fetchPost,
   fetchQuotedPost,
+  getSignedMediaUrl,
   fetchSpacesRail,
   getCopyLink,
   likePost,
@@ -64,6 +65,8 @@ export interface FeedApi {
   shareToGroup(item: PostItem, groupId: string): Promise<void>;
   removeMedia(mediaId: string): Promise<void>;
   appeal(mediaId: string): Promise<void>;
+  /** A fresh signed URL after the old one expired; null when no longer served (media_items_visible decides). */
+  resignMedia(mediaId: string): Promise<string | null>;
 }
 
 const UNIQUE_VIOLATION = "23505";
@@ -221,5 +224,6 @@ export async function createFeedApi(supabase: SupabaseClient, userId: string, li
     async appeal(mediaId) {
       await appealClassification(supabase, mediaId);
     },
+    resignMedia: async (mediaId) => (await getSignedMediaUrl(supabase, mediaId)).url,
   };
 }

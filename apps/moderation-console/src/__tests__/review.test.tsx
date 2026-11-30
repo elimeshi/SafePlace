@@ -30,6 +30,7 @@ it.each([
   ["42501", "two pairs of eyes: an appeal goes to a different reviewer", "forbidden"],
   ["P0002", "task not found", "not_found"],
   ["55000", "task already resolved", "resolved"],
+  ["22023", "invalid skip reason", "invalid"],
   ["55P03", "task is claimed by someone else", "claimed_by_other"],
   [undefined, "Failed to fetch", "network"],
 ])("Postgres %s (%s) maps to %s", (code, message, expected) => {

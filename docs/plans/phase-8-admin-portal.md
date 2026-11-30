@@ -873,3 +873,105 @@ plan, together with Task 6's two concerns. Do 6b next, then Tasks 7–16.
 - a suspended user cannot *create* a group or Family Space;
 - conduct cases keep a text snapshot of deleted content during the hold;
 - a `dangerous_content` report on a user goes to the urgent lane.
+
+### 2026-11-30 — 8a built (code complete; hosted apply waits for Eli)
+
+Tasks 6b–16 ran as parallel tracks, each in its own worktree. Every track got an
+independent review (security reviews for the SQL), its fixes, then a merge into
+`phase-8-admin`.
+
+| Track | Merge | What |
+|---|---|---|
+| 9 | `6a20c16` | `bootstrap-staff`, `seed-sla-pauses`, `moderation.staff_upsert_member` (100450) |
+| 15 | `4b98f1e` | phone: suspension banner, blocked sheet, banned screen, removed-media placeholder |
+| 11–12 | `c18e645` | console scaffold, Shell, components, login / MFA / enroll / deactivated / no access |
+| 6b | `c70ae43`, `cfec349` | hardening (100350) + review follow-ups (100360) |
+| 7 | `1208ffd` | review API (100400), `console.me()`, review media ticket + worker proxy |
+| 13 | `8cea57c`, `f3cbbfa`, `ce09bfe` | review screens + review fixes |
+| 8 | `7937ed3`, `de4c42b`, `05d058f` | admin API (100500), penalty appeals, security fixes, lab data gaps |
+| 14 | `9135e6b`, `05d058f` | admin screens + review fixes |
+| 16 | `30c2711`, `72155e9` | architecture docs, console README, visibility audit fixes (100600) |
+| invite | `3f03f37` | `/login/set-password` from the invite link; recovery link for unfinished onboarding |
+| 10 | `5d13171`, `a98b01d` | contract tests of the console wrappers against PGlite |
+
+**Verification (2026-11-30, `pnpm turbo run typecheck lint test --force`):** 27/27 tasks.
+db-testing 890, visibility-policy 199, moderation-pipeline 133, console 71, mobile 95,
+ui 150, api-client 43 (+3 live-Supabase skipped), design-tokens 11. One old lint warning
+in mobile (`fetchPost` unused).
+
+**Pixel check:** every console and phone screen was screenshotted with Edge headless
+(WSL Playwright lacks libnspr4) against `reference/*.png` by its track. Remaining
+differences are sample data, live clock values, and three lab slips where the build is
+right (rTaskMulti save enabled with 3/4 levels; rFeedback colour vs its "שחור-לבן"
+stamp; rLockExpired showing media after the lapse). The lab weekday was fixed
+(`a571c1a`); `mBanner`, `mBlockedSheet`, `mAppealSent` PNGs still show the old weekday
+until re-rendered.
+
+**Decisions made during the build (lead calls; changeable):**
+- `console.me()` session probe (not in §4.2).
+- Review tasks stay one per media item but are grouped by parent content in the
+  queue and claimed together (the lab's rTaskMulti).
+- **Review media never exposes a path or signed URL**: storage paths begin with the
+  uploader's uuid, so a reviewer could resolve the name. A 60 s ticket is redeemed by
+  the worker's `GET /review/media` (ADR 0021 amendment).
+- A restored prohibited image never voids a penalty by itself: it opens a
+  system `penalty_appeal` case for an admin (ban → senior). An earlier version let a
+  reviewer lift a ban.
+- A user's delete of content under a legal hold is a silent soft-delete
+  (`deleted_by_owner_at`); the hold is never disclosed. Retained media is detached,
+  never deleted outside the purge.
+- Removed media changes only through the uploader's appeal.
+- No `@safeplace/console-client` package: wrappers live in
+  `apps/moderation-console/src/api` (Task 10 rewritten).
+- React 19.1 (mobile's version), not 18.
+- Remove-content offers the ladder rules plus dangerous misinformation only.
+- Signed media URL default TTL 3600 s → 300 s.
+
+**Hosted steps for Eli (nothing applied yet):**
+1. Approve and apply migrations `20261122100000`…`20261122100600`.
+2. API settings → exposed schemas: add `console` (and `moderation` if not already).
+3. Auth → URL Configuration → Redirect URLs: add `<console-url>/login/set-password`.
+   Optional: minimum password length 12.
+4. Worker env: `REVIEW_CONSOLE_ORIGIN=<console-url>`; console env:
+   `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_REVIEW_MEDIA_URL`.
+5. `CONSOLE_URL=<console-url> pnpm --filter @safeplace/moderation-pipeline bootstrap-staff <email> senior_admin "<name>"`,
+   open the link (valid ~1 h), set a password, enrol 2FA. Re-run for a fresh link if
+   onboarding was interrupted.
+6. `seed-sla-pauses` once (then yearly).
+
+**Open questions for Eli:**
+- *Product rules:*
+  1. SLA pause: hebcal Jerusalem defaults (candles 40 min before sunset, havdalah 8.5°);
+     days = Shabbat, Rosh Hashana ×2, Yom Kippur, Sukkot I, Shmini Atzeret, Pesach I+VII, Shavuot.
+  2. Reviewers see no private-message text and no reporter note on message tasks
+     (fork 10 named only posts and comments). Keep?
+  3. Reduce: strike carries over, suspension counts from the original decision. Reduce
+     goes one step down. A reduced action shows as "upheld" and can't be re-appealed.
+  4. Typed-name confirm only for a ladder-reached ban — also for direct bans?
+  5. `dangerous_misinformation`: warning, 24 h or 7 d?
+  6. Admins see the text of messages deleted for everyone in case context?
+  7. Restored image → admins re-judge the penalty (no auto-void). Confirm.
+  8. Owner deletes under a legal hold (content or user hold) are silently kept.
+     A post-level hold also keeps the post. Confirm.
+  9. Claude's earlier calls: a banned sender's messages are hidden; a suspended user
+     can't create a group or Family Space; cases keep a text snapshot; a
+     dangerous_content report on a user is urgent.
+- *Screens:*
+  10. All copy marked "Not in the lab" in `apps/moderation-console/src/copy/*` and
+      `apps/mobile/src/screens/restriction/copy.ts` needs sign-off.
+  11. Blocked sheet while an appeal is pending: details too, or only "appeal received"?
+      Banned screen after appeal: "ההגבלה נשארת בתוקף" reads oddly for a ban.
+  12. 8b nav items: shown as placeholders (as the lab) or hidden until 8b?
+  13. Message tasks show "אין טקסט" — better "text hidden"? Comment context label is
+      always "תגובה לפוסט ציבורי". No AI feedback after a prohibited verdict. Hold-to-reveal 1 s.
+  14. aUser "new case" has no specified RPC (left out). Notes only on a taken case.
+  15. The admin lab's feed app bar has a search icon the locked Phase 4 feed lacks
+      (treated as a lab slip).
+
+**Known limits:**
+- Account / group / Family Space deletion (not built) must detach held content first.
+- No senior-admin notification on an authorities record until 8b.
+- Mobile images: with the 300 s URL lifetime, a feed held over 5 minutes shows broken
+  images until refresh — add an `onError` re-sign in Phase 5a.
+- Nothing has run against a real Supabase project; staff auth/MFA and the invite link
+  are fixture-tested only.

@@ -74,6 +74,7 @@ export function usePostSheets(o: {
         const m = e.item.media[0];
         if (api && m) void run(() => api.removeMedia(m.id)).then((ok) => ok && dispatch({ type: "mediaRemoved", postId: e.item.id, mediaId: m.id }));
       },
+      resignMedia: (mediaId) => api?.resignMedia(mediaId) ?? Promise.resolve(null),
       appeal: (e) => {
         const m = e.uploaderMedia?.find((u) => u.state === "filtered_for_some_viewers");
         if (api && m) void run(() => api.appeal(m.id)).then((ok) => ok && dispatch({ type: "dismissNotice", postId: e.item.id }));
