@@ -24,10 +24,12 @@ export function BlockedSheet({
   const a = useAppeal(restriction, initialDraft);
   const area = appealArea(restriction, a.sent);
 
+  // Appeal received (Eli, 2026-11-30): the "received" header on top, the penalty details still below.
   if (area === "received") {
     return (
       <BottomSheet onDismiss={onClose} testID="appeal-sent-sheet">
         <StatusHeader icon="check" tone="success" title={copy.appealSent.title} message={copy.appealSent.message} padding={{ top: 22, bottom: 6 }} />
+        <DetailRows rows={detailRows(restriction)} />
         <ActionButton label={copy.appealSent.close} onPress={onClose} style={{ marginHorizontal: 20, marginTop: 4 }} />
       </BottomSheet>
     );

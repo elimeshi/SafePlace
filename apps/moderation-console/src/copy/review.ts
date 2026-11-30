@@ -3,7 +3,7 @@
  * (docs/design/phase-8-admin/admin-lab.html) unless marked "Not in the lab",
  * which Eli signs off before ship.
  */
-import type { ContentGroup, ContextKind, ReviewReason } from "@safeplace/visibility-policy";
+import type { CommentOn, ContentGroup, ContextKind, ReviewReason } from "@safeplace/visibility-policy";
 
 const min = (n: number) => `${n} דק׳`;
 const hours = (n: number) => `${n} ש׳`;
@@ -55,8 +55,16 @@ export const reviewCopy = {
     family: "מרחב משפחתי פרטי",
     message: "הודעה פרטית",
     profile: "תמונת פרופיל",
-    comment: "תגובה לפוסט ציבורי",
+    /** Not in the lab: the queue list does not know the comment's post (review_get does, commentOn). */
+    comment: "תגובה",
   } satisfies Record<ContextKind, string>,
+  /** A comment's label by where its post lives (Eli, 2026-11-30). */
+  commentOn: {
+    public: "תגובה לפוסט ציבורי",
+    followers: "תגובה לפוסט לעוקבים",
+    group: "תגובה לפוסט בקבוצה",
+    family: "תגובה בפוסט במרחב משפחתי",
+  } satisfies Record<CommentOn, string>,
   /** The report categories that reach the review area (plan §3.1). */
   category: { contains_women: "תוכן הכולל נשים", dangerous_content: "תוכן מסוכן" } as Record<string, string>,
   task: {
@@ -75,6 +83,8 @@ export const reviewCopy = {
       commentText: "טקסט התגובה",
       text: "טקסט",
       noText: "אין טקסט",
+      /** Not in the lab (Eli, 2026-11-30: "text hidden", not "no text"). */
+      messageTextHidden: "הטקסט של הודעה פרטית מוסתר",
       category: "קטגוריה",
       reporterNote: "הערת המדווח",
       uploaderNote: "הערת המעלה",

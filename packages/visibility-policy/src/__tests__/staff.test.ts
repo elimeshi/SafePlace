@@ -27,6 +27,7 @@ function task(overrides: Partial<ReviewTaskRecord> = {}): ReviewTaskRecord {
     contextKind: "group",
     text: "post text",
     groupName: "Chesed group",
+    commentOn: null,
     uploaderId: "uploader-uuid-123",
     reporterId: "reporter-uuid-456",
     reportCategory: "contains_women",
@@ -123,6 +124,10 @@ describe("reviewerTaskView", () => {
   it("withholds a private message's text and the reporter's note on it", () => {
     expect(reviewerTaskView(task({ contextKind: "message", text: "hi" }), "blind")).toMatchObject({ text: null, reporterNote: null });
     expect(reviewerTaskView(task({ contextKind: "comment", text: "hi" }), "blind")).toMatchObject({ text: "hi", reporterNote: "please check" });
+  });
+  it("says where a comment's post lives, for a comment only", () => {
+    expect(reviewerTaskView(task({ contextKind: "comment", commentOn: "family" }), "blind").commentOn).toBe("family");
+    expect(reviewerTaskView(task({ contextKind: "group", commentOn: "family" }), "blind").commentOn).toBeNull();
   });
   it("includes aiLevels only in shown mode", () => {
     expect("aiLevels" in reviewerTaskView(task(), "blind")).toBe(false);

@@ -200,13 +200,20 @@ function CasePage({ id }: { id: string }) {
       finish();
     });
   const onPenalty = (d: Penalty) => {
-    // A ladder ban needs the typed name; minors risk needs the authorities record. A ladder
+    // Every ban needs the typed name first; minors risk then the authorities record. A ladder
     // decision without `penalty` is the proposal: the server applies its own and reports drift.
-    const ladderBan = d.type === "ladder" && (d.penalty ?? k.subject?.ladder_proposal) === "permanent_ban";
-    if (ladderBan || (d.type === "direct" && d.rule_key === "minors_risk")) {
+    if ((d.penalty ?? k.subject?.ladder_proposal) === "permanent_ban") {
       setPending(d);
       setError(null);
-      setDialog(d.type === "ladder" ? "ban" : "minors");
+      setDialog("ban");
+    } else void decide(d);
+  };
+  const onBanName = (typed: string) => {
+    const d = { ...pending!, confirm_name: typed };
+    if (d.type === "direct" && d.rule_key === "minors_risk") {
+      setPending(d);
+      setError(null);
+      setDialog("minors");
     } else void decide(d);
   };
   const retake = () =>
@@ -255,12 +262,12 @@ function CasePage({ id }: { id: string }) {
     ) : dialog === "ban" && pending ? (
       <BanConfirm
         name={name}
-        ordinal={(k.subject?.active_strikes ?? 0) + 1}
+        ordinal={pending.type === "ladder" ? (k.subject?.active_strikes ?? 0) + 1 : undefined}
         initial={preset?.typed}
         busy={busy}
         error={error}
         onClose={close}
-        onConfirm={(typed) => void decide({ ...(pending as Extract<Penalty, { type: "ladder" }>), confirm_name: typed })}
+        onConfirm={onBanName}
       />
     ) : dialog === "minors" && pending ? (
       <MinorsDialog

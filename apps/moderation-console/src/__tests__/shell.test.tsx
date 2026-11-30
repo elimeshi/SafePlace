@@ -21,6 +21,8 @@ describe("role guard", () => {
     ["reviewer", {}, "/admin", shellCopy.noAccess.heading],
     ["reviewer", {}, "/review", reviewCopy.queueTitle],
     ["admin", {}, "/admin/cases", shellCopy.nav.cases],
+    ["admin", {}, "/admin", shellCopy.nav.cases],
+    ["admin", {}, "/admin/settings", shellCopy.nav.cases], // 8b screens are not routed yet
     ["admin", {}, "/review", shellCopy.toReview],
     ["senior_admin", { review_entered: true }, "/review", reviewCopy.queueTitle],
   ] as const)("%s %j on %s sees %s", async (role, over, path, heading) => {
@@ -34,7 +36,7 @@ describe("Shell nav per role", () => {
   const { nav } = shellCopy;
   it.each([
     ["reviewer", "review", [nav.tasks, nav.history, nav.rubric], null],
-    ["admin", "admin", [nav.dash, nav.cases, nav.users, nav.audit, nav.reviewers, nav.classifier, nav.settings, nav.staff], shellCopy.toReview],
+    ["admin", "admin", [nav.cases, nav.users, nav.audit], shellCopy.toReview],
     ["senior_admin", "review", [nav.tasks, nav.history, nav.rubric], shellCopy.backToAdmin],
   ] as const)("%s in the %s area", async (role, area, items, gate) => {
     renderAt("/", fakeApi(staff(role)), <Shell area={area} title="t">body</Shell>);

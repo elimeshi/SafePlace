@@ -1,7 +1,6 @@
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { useSession } from "./auth/SessionContext";
 import { AUTH_PATH, areaAccess, homePath, type Area } from "./auth/state";
-import type { NavKey } from "./components/Shell";
 import { shellCopy } from "./copy/shell";
 import { AuthRoute, SessionError, SetPasswordRoute } from "./pages/Auth";
 import { NoAccess, Placeholder } from "./pages/Placeholder";
@@ -40,14 +39,6 @@ function Home() {
   return me ? <Navigate to={homePath(me)} replace /> : null;
 }
 
-// Placeholders until milestone 8b fills them.
-const ADMIN_PAGES: ReadonlyArray<readonly [string, NavKey | undefined, string]> = [
-  ["reviewers", "reviewers", shellCopy.nav.reviewers],
-  ["classifier", "classifier", shellCopy.nav.classifier],
-  ["settings", "settings", shellCopy.nav.settings],
-  ["staff", "staff", shellCopy.nav.staff],
-];
-
 export function AppRoutes() {
   return (
     <Routes>
@@ -70,9 +61,6 @@ export function AppRoutes() {
           <Route path="users" element={<UsersPage />} />
           <Route path="users/:id" element={<UserRoute />} />
           <Route path="audit" element={<AuditPage />} />
-          {ADMIN_PAGES.map(([path, nav, title]) => (
-            <Route key={path} path={path} element={<Placeholder area="admin" nav={nav} title={title} />} />
-          ))}
         </Route>
         <Route path="*" element={<Home />} />
       </Route>

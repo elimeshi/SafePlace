@@ -221,7 +221,7 @@ export function PenaltyDialog({
   );
 }
 
-/** Lab `aBanConfirm`: a ladder-reached permanent ban needs the display name typed exactly. */
+/** Lab `aBanConfirm`: every permanent ban needs the display name typed exactly (no ordinal for a direct rule). */
 export function BanConfirm({
   name,
   ordinal,
@@ -232,7 +232,8 @@ export function BanConfirm({
   onConfirm,
 }: {
   name: string;
-  ordinal: number;
+  /** The ladder offense number; omitted for a direct-rule ban. */
+  ordinal?: number;
   initial?: string;
   busy?: boolean;
   error?: string | null;
@@ -240,7 +241,7 @@ export function BanConfirm({
   onConfirm: (typed: string) => void;
 }) {
   const [typed, setTyped] = useState(initial);
-  const [lead, who, rest] = c.ban.body(c.ordinal(ordinal), name);
+  const [lead, who, rest] = ordinal ? c.ban.body(c.ordinal(ordinal), name) : c.ban.bodyDirect(name);
   const ok = typed === name && !busy;
   return (
     <Dialog

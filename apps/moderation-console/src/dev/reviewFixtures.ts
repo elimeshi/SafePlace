@@ -57,6 +57,7 @@ function task(name: string, id: string): ReviewTask {
     contextKind: "public",
     text: "בוקר טוב מהטיול המשפחתי בנחל 🙏 מזג אוויר מושלם",
     groupName: null,
+    commentOn: null,
     uploaderLabel: "A",
     reporterLabel: null,
     reportCategory: null,

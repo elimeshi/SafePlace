@@ -170,6 +170,36 @@ describe("appeal: a permanent ban needs a senior admin", () => {
   });
 });
 
+describe("every permanent ban goes through the typed-name confirm", () => {
+  const subject = {
+    display_name: "Dan Cohen", account_status: "active", suspended_until: null, active_strikes: 0,
+    ladder_proposal: "warning", actions_total: 0, open_cases: 1, created_at: new Date().toISOString(),
+    next_strike_expiry: null, last_decisions: [], reports_90d: { filed: 0, filed_dismissed_ratio: 0, received: 1, received_upheld: 0 },
+  } as const;
+  it.each(["physical_threat", "minors_risk"] as const)("%s", async (rule) => {
+    const decide = vi.fn(async () => ({ resolution: "penalized" }));
+    renderCase("admin", fakeAdmin({ get: async () => adminCase({ subject_user_id: "u1", subject: { ...subject, last_decisions: [] } }), decide }));
+    fireEvent.click(await screen.findByRole("button", { name: c.decide.penalty }));
+    fireEvent.click(screen.getByRole("radio", { name: c.rules[rule] }));
+    fireEvent.click(button(c.penaltyDialog.apply(c.penalties.permanent_ban)));
+    fireEvent.change(screen.getByLabelText(c.ban.field("Dan Cohen")), { target: { value: "Dan Cohen" } });
+    fireEvent.click(button(c.ban.confirm));
+    // Minors risk: the authorities form comes after the name.
+    if (rule === "minors_risk") {
+      expect(decide).not.toHaveBeenCalled();
+      fireEvent.change(screen.getByLabelText(c.minors.agency), { target: { value: "Police" } });
+      fireEvent.change(screen.getByLabelText(c.minors.reference), { target: { value: "R-1" } });
+      fireEvent.click(button(c.minors.confirm));
+    }
+    await waitFor(() =>
+      expect(decide).toHaveBeenCalledWith(
+        "c1",
+        expect.objectContaining({ type: "direct", rule_key: rule, penalty: "permanent_ban", confirm_name: "Dan Cohen", ...(rule === "minors_risk" && { authority: expect.objectContaining({ reference: "R-1" }) }) })
+      )
+    );
+  });
+});
+
 it("a message case cannot be decided until its transcript loads", async () => {
   const messageContext = vi
     .fn()

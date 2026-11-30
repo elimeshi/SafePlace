@@ -27,6 +27,9 @@ export type ReviewReason =
 
 export type ContextKind = "public" | "followers" | "group" | "family" | "message" | "profile" | "comment";
 
+/** Where a comment's post lives (labelled as a post's ContextKind). */
+export type CommentOn = "public" | "followers" | "group" | "family";
+
 /** Senior-admin setting (plan §2 fork 9): whether a reviewer sees the AI's answer. */
 export type AiAnswerMode = "blind" | "blind_then_feedback" | "shown";
 
@@ -38,6 +41,8 @@ export interface ReviewTaskRecord {
   contextKind: ContextKind;
   text: string | null;
   groupName: string | null;
+  /** Set for a comment only. */
+  commentOn: CommentOn | null;
   uploaderId: string;
   reporterId: string | null;
   reportCategory: string | null;
@@ -58,6 +63,7 @@ export interface ReviewerTaskView {
   contextKind: ContextKind;
   text: string | null;
   groupName: string | null;
+  commentOn: CommentOn | null;
   uploaderLabel: "A";
   reporterLabel: "B" | null;
   reportCategory: string | null;
@@ -148,6 +154,7 @@ export function reviewerTaskView(task: ReviewTaskRecord, mode: AiAnswerMode): Re
     contextKind: task.contextKind,
     text: isMessage ? null : task.text,
     groupName: task.contextKind === "family" || isMessage ? null : task.groupName,
+    commentOn: task.contextKind === "comment" ? task.commentOn : null,
     uploaderLabel: "A",
     reporterLabel: task.reporterId === null ? null : "B",
     reportCategory: task.reportCategory,

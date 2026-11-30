@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import type { ContentGroup, ContextKind } from "@safeplace/visibility-policy";
+import type { CommentOn, ContentGroup, ContextKind } from "@safeplace/visibility-policy";
 import type { DecideResult, ProhibitedGroup, ReviewApi, ReviewLane, SkipReason } from "../../api/review";
 import { Icon, type IconName } from "../../components/Icon";
 import type { Levels } from "../../components/LevelPicker";
@@ -102,10 +102,20 @@ const CONTEXT_ICON: Record<ContextKind, IconName> = {
 };
 
 /** Where the content was posted: icon + label (lab CTX). */
-export const ContextLabel = ({ kind, group, children }: { kind: ContextKind; group?: string | null; children?: ReactNode }) => (
+export const ContextLabel = ({
+  kind,
+  group,
+  commentOn,
+  children,
+}: {
+  kind: ContextKind;
+  group?: string | null;
+  commentOn?: CommentOn | null;
+  children?: ReactNode;
+}) => (
   <span style={{ display: "inline-flex", gap: 7, alignItems: "center" }}>
     <Icon name={CONTEXT_ICON[kind]} />
-    {reviewCopy.context[kind]}
+    {kind === "comment" && commentOn ? reviewCopy.commentOn[commentOn] : reviewCopy.context[kind]}
     {group ? ` · ${group}` : null}
     {children}
   </span>
