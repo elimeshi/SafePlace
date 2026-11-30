@@ -76,6 +76,7 @@ export type ReviewErrorCode =
   | "claimed_by_other"
   | "resolved"
   | "not_found"
+  | "invalid"
   | "network";
 
 export class ReviewError extends Error {
@@ -114,6 +115,9 @@ export function reviewErrorCode(error: { code?: string; message?: string }): Rev
       return "resolved";
     case "55P03":
       return "claimed_by_other";
+    case "22023":
+      // Bad arguments are a client bug, not a retryable failure.
+      return "invalid";
     default:
       return "network";
   }
