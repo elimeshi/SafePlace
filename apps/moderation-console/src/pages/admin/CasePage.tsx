@@ -556,7 +556,7 @@ function CasePage({ id }: { id: string }) {
     const fr = k.pattern_false_reporting;
     main = (
       <>
-        <PatternView p={k.pattern as AbusePattern} reports={k.pattern_reports ?? []} />
+        <PatternView p={k.pattern as AbusePattern} reports={k.pattern_reports ?? []} pending={k.pattern_reports_pending ?? 0} />
         <div className="c-decbar">
           <Button icon="check" disabled={!canAct} onClick={() => void decide({ type: "dismiss" })}>
             {c.decide.dismiss}
@@ -914,7 +914,7 @@ function AppealView({
 }
 
 /** Lab aCasePattern: the numbers against their thresholds, then the reports filed and what came of them. */
-function PatternView({ p, reports }: { p: AbusePattern; reports: PatternReport[] }) {
+function PatternView({ p, reports, pending }: { p: AbusePattern; reports: PatternReport[]; pending: number }) {
   const t = p.thresholds;
   const ratio = pct(p.dismissed_ratio);
   const tile = (label: string, value: string | number, hot: boolean, note?: string) => (
@@ -944,7 +944,7 @@ function PatternView({ p, reports }: { p: AbusePattern; reports: PatternReport[]
       <Table columns={[c.pattern.columns.date, c.pattern.columns.whom, c.pattern.columns.category, c.pattern.columns.outcome]}>
         {reports.map((r, i) => (
           <tr key={i}>
-            <td>{dm(r.created_at)}</td>
+            <td>{`${r.day.slice(8, 10)}.${r.day.slice(5, 7)}`}</td>
             <td>
               <b>{r.target_name ?? "—"}</b>
             </td>
@@ -953,6 +953,7 @@ function PatternView({ p, reports }: { p: AbusePattern; reports: PatternReport[]
           </tr>
         ))}
       </Table>
+      {pending > 0 && <p className="c-muted">{c.pattern.pending(pending)}</p>}
     </>
   );
 }

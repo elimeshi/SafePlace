@@ -72,6 +72,8 @@ export interface CaseRow {
   prohibited_group: ProhibitedGroup | null;
   /** abuse_pattern rows only. */
   pattern: AbusePattern | null;
+  /** The server's SLA state (stored pauses, sla_at_risk_ratio); null once resolved. */
+  sla_state: "ok" | "risk" | "late" | null;
 }
 
 export type Audience = "public" | "followers_only" | "group" | "family_space";
@@ -162,8 +164,10 @@ export interface AdminCase {
    */
   pattern: ({ system?: boolean; media_restored?: boolean } & Record<string, unknown>) | null;
   sibling_reports: { id: string; category: string; created_at: string }[];
-  /** abuse_pattern only: the subject's last 10 reports filed, newest first. */
+  /** abuse_pattern only: the subject's last 10 decided reports filed, newest first. */
   pattern_reports: PatternReport[] | null;
+  /** abuse_pattern only: undecided reports in the window, a count (their cases are in the list). */
+  pattern_reports_pending: number | null;
   /** abuse_pattern only: the subject's open false-reporting cases and active false_reporting strikes. */
   pattern_false_reporting: { open_cases: number; active_strikes: number } | null;
   /** moderation_config.ladder; DEFAULT_LADDER only when absent. */
@@ -196,9 +200,10 @@ export type AbusePattern = {
 };
 export type ReportOutcome = "pending" | "dismissed" | "dismissed_no_women" | "false_report" | "upheld" | "upheld_removed" | "unknown";
 export interface PatternReport {
-  created_at: string;
+  /** Jerusalem calendar date, "2026-11-14": never a time, which would match the report's case. */
+  day: string;
   category: string;
-  /** The reported user; null while undecided or when the content is gone. */
+  /** The reported user; null for a message (the other party of a private conversation) or when they are gone. */
   target_name: string | null;
   outcome: ReportOutcome;
 }

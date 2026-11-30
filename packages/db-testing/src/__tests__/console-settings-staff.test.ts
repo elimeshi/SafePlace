@@ -5,6 +5,7 @@
  * account; the last active senior admin stays.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { staffListView } from "@safeplace/visibility-policy";
 import { createTestDb, type TestDb } from "../harness";
 import { seedFixtures } from "../seed";
 import { STAFF, seedStaff } from "../staff-seed";
@@ -107,6 +108,8 @@ describe("settings", () => {
     ["a negative price", "price_per_1k", { m: -1 }, "tuning", /invalid value/],
     ["a price that is not a number", "price_per_1k", { m: "1" }, "tuning", /invalid value/],
     ["a blank model id in the price list", "price_per_1k", { " ": 1 }, "tuning", /invalid value/],
+    ["an abuse window over a year (the nightly interval overflowed)", "abuse_window_days", 2_000_000_000, "tuning", /invalid value/],
+    ["a decided minimum above the filed minimum", "abuse_decided_min", 11, "tuning", /invalid value/],
   ])("refuses %s", async (_, key, value, reason, error) => {
     await expect(set(STAFF.senior, key, value, reason)).rejects.toThrow(error);
   });
@@ -148,6 +151,10 @@ describe("staff management", () => {
     expect(rows.find((r) => r.user_id === STAFF.reviewer)!.mfa).toBe(false);
     const asAdmin = await db.asStaff(STAFF.admin, (q) => q.query<J>(`select * from console.staff_list()`)).then((r) => r.rows);
     expect(asAdmin.find((r) => r.user_id === STAFF.senior)!.email).toBe("senior@…");
+    // Parity with staffListView: every row, both viewers.
+    const emails = new Map((await raw(`select id, email from auth.users`)).map((u) => [u.id, u.email]));
+    for (const [viewer, list] of [["senior_admin", rows], ["admin", asAdmin]] as const)
+      for (const r of list) expect(r.email).toBe(staffListView(viewer, { email: emails.get(r.user_id) ?? null }).email);
     await expect(db.asStaff(STAFF.reviewer, (q) => q.query(`select * from console.staff_list()`))).rejects.toThrow(/staff access denied/);
   });
 

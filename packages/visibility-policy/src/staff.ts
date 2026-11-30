@@ -87,7 +87,26 @@ export interface CaseRecord {
   reporterId: string | null;
   reporterReportsLast30d: number;
   reporterDismissedRatio: number;
+  /** abuse_pattern cases: every report the subject filed inside the pattern's window. */
+  patternReports?: readonly PatternReportRecord[];
   [k: string]: unknown;
+}
+
+export interface PatternReportRecord {
+  id: string;
+  createdAt: Date;
+  category: string;
+  targetType: "post" | "comment" | "message" | "user";
+  /** The reported user's name; null when they are gone. */
+  targetName: string | null;
+  /** moderation.report_outcome: "pending" while undecided. */
+  outcome: string;
+}
+
+export interface PatternReportsView {
+  pendingCount: number;
+  /** The last 10 decided reports, newest first. */
+  rows: { day: string; category: string; targetName: string | null; outcome: string }[];
 }
 
 export interface AdminCaseView {
@@ -96,6 +115,7 @@ export interface AdminCaseView {
   text: string | null;
   media: readonly { id: string; levels: ContentLevels | null; removed: boolean }[];
   reporter: { hidden: true; reportsLast30d: number; dismissedRatio: number } | null;
+  patternReports?: PatternReportsView;
 }
 
 const RANK: Readonly<Record<StaffRole, number>> = { reviewer: 0, admin: 1, senior_admin: 2 };
@@ -171,7 +191,7 @@ export function reviewerTaskView(task: ReviewTaskRecord, mode: AiAnswerMode): Re
  * identity is behind a separate, logged click (plan §3.1).
  */
 export function adminCaseView(c: CaseRecord): AdminCaseView {
-  return {
+  const view: AdminCaseView = {
     id: c.id,
     subjectUserId: c.subjectUserId,
     text: c.text,
@@ -181,6 +201,37 @@ export function adminCaseView(c: CaseRecord): AdminCaseView {
         ? null
         : { hidden: true, reportsLast30d: c.reporterReportsLast30d, dismissedRatio: c.reporterDismissedRatio },
   };
+  if (c.patternReports) view.patternReports = patternReportsView(c.patternReports);
+  return view;
+}
+
+const jerusalemDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit" });
+
+/**
+ * A pattern case's reports (SQL: console.case_get pattern_reports). Each row
+ * names the reporter of a report case the admin can open, so it must not be
+ * matchable to that case: a Jerusalem day, never a time; pending reports (open
+ * cases in the admin's list) as a count only; and no name for a message's
+ * sender, the other party of a private conversation.
+ */
+function patternReportsView(reports: readonly PatternReportRecord[]): PatternReportsView {
+  const rows = reports
+    .filter((r) => r.outcome !== "pending")
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .slice(0, 10)
+    .map((r) => ({
+      day: jerusalemDay.format(r.createdAt),
+      category: r.category,
+      targetName: r.targetType === "message" ? null : r.targetName,
+      outcome: r.outcome,
+    }));
+  return { pendingCount: reports.filter((r) => r.outcome === "pending").length, rows };
+}
+
+/** What staff_list shows of a member's sign-in email (fork 5): a senior admin the address, an admin "local@…". */
+export function staffListView<T extends { email: string | null }>(viewer: "admin" | "senior_admin", member: T): T {
+  if (viewer === "senior_admin" || member.email === null) return member;
+  return { ...member, email: `${member.email.split("@")[0]}@…` };
 }
 
 /** Any admin may decide a penalty appeal, the original decider included; a permanent ban needs a senior admin. */

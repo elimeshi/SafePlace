@@ -509,6 +509,8 @@ export const adminCopy = {
       pending: "ממתין להכרעה",
       unknown: "—",
     } satisfies Record<ReportOutcome, string>,
+    /** Not in the lab: undecided reports are counted, never listed. */
+    pending: (n: number) => (n === 1 ? "דיווח אחד ממתין להכרעה" : `${n} דיווחים ממתינים להכרעה`),
     /** Lab aCases: "23 דיווחים ב-30 יום · 91% נדחו". */
     summary: (n: number, days: number, pct: number | null) => `${n} דיווחים ב-${days} יום${pct === null ? "" : ` · ${pct}% נדחו`}`,
     warn: "אזהרה",

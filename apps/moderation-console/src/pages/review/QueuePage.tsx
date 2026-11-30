@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { slaState } from "@safeplace/visibility-policy";
 import type { QueueRow, ReviewLane } from "../../api/review";
 import { Button } from "../../components/Button";
 import { Empty, Skeleton } from "../../components/Empty";
@@ -12,8 +11,6 @@ import { Tabs } from "../../components/Tabs";
 import { reviewCopy as c } from "../../copy/review";
 import { clock, ContextLabel, dueText, LanePill, ReviewShell, span, useNow, useReview } from "./context";
 
-/** At risk at 75% of the window (plan §3.6). */
-export const AT_RISK = 0.75;
 /** The list "updates itself" (lab rQueueEmpty copy). */
 const POLL_MS = 30_000;
 
@@ -134,7 +131,6 @@ export function QueuePage() {
       />
       <Table columns={[c.columns.lane, c.columns.reason, c.columns.context, c.columns.media, c.columns.received, c.columns.due, ""]}>
         {shown.map((r) => {
-          const state = slaState(new Date(r.created_at), new Date(r.sla_due_at), new Date(now), [], AT_RISK);
           const taken = r.claimed && !r.claimed_by_me;
           return (
             <tr key={r.id} className={r.claimed_by_me ? "mine" : undefined}>
@@ -156,7 +152,7 @@ export function QueuePage() {
               <td className="num">{r.media_count}</td>
               <td>{c.time.ago(span(now - Date.parse(r.created_at)))}</td>
               <td>
-                <SlaPill state={state}>{dueText(r.sla_due_at, now)}</SlaPill>
+                <SlaPill state={r.sla_state}>{dueText(r.sla_due_at, now)}</SlaPill>
               </td>
               <td style={{ textAlign: "end" }}>
                 {taken ? (

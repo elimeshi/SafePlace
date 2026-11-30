@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { slaState } from "@safeplace/visibility-policy";
 import type { CaseKind, CaseRow } from "../../api/admin";
 import { Button } from "../../components/Button";
 import { Empty, Skeleton } from "../../components/Empty";
@@ -11,7 +10,6 @@ import { Tabs } from "../../components/Tabs";
 import { adminCopy as c } from "../../copy/admin";
 import { reviewCopy } from "../../copy/review";
 import { useNow } from "../review/context";
-import { AT_RISK } from "../review/QueuePage";
 import { AdminShell, caseDue, ChipSelect, KindPill, LanePill, pct, rowLane, useAdmin } from "./context";
 
 const POLL_MS = 30_000;
@@ -170,7 +168,7 @@ export function CasesPage() {
                 {resolved ? (
                   <span className="c-mute">{c.row.resolved}</span>
                 ) : (
-                  <SlaPill state={slaState(new Date(r.created_at), new Date(r.sla_due_at), new Date(now), [], AT_RISK)}>
+                  <SlaPill state={r.sla_state ?? "ok"}>
                     {caseDue(r.sla_due_at, now)}
                   </SlaPill>
                 )}

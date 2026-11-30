@@ -13,7 +13,7 @@ export function Pill({ color, bg, icon, children }: { color: string; bg: string;
 
 export type SlaState = "ok" | "risk" | "late";
 
-/** Lab `.c-sla`, the locked "countdown text" variant. `state` comes from visibility-policy `slaState`. */
+/** Lab `.c-sla`, the locked "countdown text" variant. `state` is the server's (moderation.sla_state). */
 export function SlaPill({ state, children }: { state: SlaState; children: ReactNode }) {
   return (
     <span className={`c-sla ${state}`}>

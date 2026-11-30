@@ -27,6 +27,8 @@ export interface QueueRow {
   claimed: boolean;
   claimed_by_me: boolean;
   claimed_until: string | null;
+  /** The server's SLA state (stored pauses, sla_at_risk_ratio). */
+  sla_state: "ok" | "risk" | "late";
 }
 
 export type SiblingState = "decided" | "mine" | "unavailable" | "claimable";

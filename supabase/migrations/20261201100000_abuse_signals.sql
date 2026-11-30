@@ -31,10 +31,11 @@
 --     threshold. Reports RECEIVED are never a signal (07 §3.1: no numeric
 --     threshold on reports about a person).
 --
--- cases_list gains `pattern` (abuse_pattern rows only, numbers); case_get
--- gains `pattern_reports` (the subject's last 10 reports filed inside the
--- pattern's window [since, case opened]: date, whom (not while undecided), category, outcome) and
--- `pattern_false_reporting` (the subject's open false-reporting cases and
+-- cases_list gains `pattern` (abuse_pattern rows only, numbers) and
+-- `sla_state`; case_get gains `pattern_reports` (the subject's last 10 DECIDED
+-- reports filed inside the pattern's window [since, case opened]: Jerusalem
+-- day, whom (never for a message), category, outcome), `pattern_reports_pending`
+-- (a count only) and `pattern_false_reporting` (the subject's open false-reporting cases and
 -- active false_reporting strikes). case_decide takes dismiss, a
 -- false_reporting ladder step or false_report on a pattern case. Each changed
 -- console function is restated whole.
@@ -46,14 +47,17 @@
 -- --- thresholds ----------------------------------------------------------------
 -- Defaults are the locked lab's (aCasePattern "הסף: 10", "הסף: 80%", 30 days).
 alter table moderation.moderation_config
-  add column abuse_window_days integer not null default 30 check (abuse_window_days > 0),
+  -- At most a year: make_interval(days => ...) in the nightly job overflows on huge values.
+  add column abuse_window_days integer not null default 30 check (abuse_window_days between 1 and 365),
   add column abuse_reports_filed_min integer not null default 10 check (abuse_reports_filed_min > 0),
   add column abuse_dismissed_ratio_min numeric(3, 2) not null default 0.80
     check (abuse_dismissed_ratio_min > 0 and abuse_dismissed_ratio_min <= 1),
   -- The ratio counts only once this many filed reports are decided (lead call).
   add column abuse_decided_min integer not null default 5 check (abuse_decided_min > 0),
   -- null: off until Phase 7 ships message requests.
-  add column abuse_message_requests_min integer check (abuse_message_requests_min > 0);
+  add column abuse_message_requests_min integer check (abuse_message_requests_min > 0),
+  -- Decided reports are a subset of filed ones: a larger decided minimum is a misconfiguration.
+  add constraint config_abuse_decided_le_filed check (abuse_decided_min <= abuse_reports_filed_min);
 
 -- --- latest signals per user ---------------------------------------------------------
 create table moderation.abuse_signals (
@@ -216,8 +220,10 @@ begin
 end;
 $$;
 
--- --- cases_list: + pattern (numbers, abuse_pattern rows only) -----------------------------
+-- --- cases_list: + pattern (numbers, abuse_pattern rows only), + sla_state ----------------------
 -- The return type changes, so the function is dropped and created again.
+-- sla_state (open rows; null once resolved) is dash_ops's: stored pauses and
+-- sla_at_risk_ratio (moderation.sla_state, migration 20261201100100).
 drop function console.cases_list(moderation.case_kind, moderation.lane, text, uuid, integer);
 create function console.cases_list(
   p_kind moderation.case_kind default null,
@@ -232,9 +238,11 @@ create function console.cases_list(
   appeal_penalty public.moderation_penalty_type, media_count integer,
   taken boolean, taken_by_me boolean, taken_until timestamptz,
   excerpt text, audience text, sibling_count integer, taken_by_name text, prohibited_group text,
-  pattern jsonb
+  pattern jsonb, sla_state text
 ) language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_column
+declare
+  v_ratio numeric := (select k.sla_at_risk_ratio from moderation.moderation_config k);
 begin
   perform staff.require('admin');
   if p_status is null or p_status not in ('open', 'resolved', 'all') then
@@ -258,7 +266,8 @@ begin
              and moderation.case_target(o) = moderation.case_target(c)),
          case when c.taken_until > now() then moderation.staff_name(c.taken_by) end,
          (select d.prohibited_group from moderation.media_decisions d where d.id = c.media_decision_id),
-         case when c.kind = 'abuse_pattern' then c.pattern end
+         case when c.kind = 'abuse_pattern' then c.pattern end,
+         case when c.status <> 'resolved' then moderation.sla_state(c.created_at, c.sla_due_at, now(), v_ratio) end
     from moderation.conduct_cases c
     left join public.profiles p on p.id = c.subject_user_id
     left join public.moderation_actions a on a.id = c.appeal_action_id
@@ -279,15 +288,24 @@ $$;
 -- verdict, the appealed action, sibling open reports on the same target (§10
 -- q1), the subject's history summary (numbers and the last 3 decisions,
 -- never lists of people), the configured ladder and the case notes.
--- A pattern case also lists the subject's last 10 reports filed (date, the
--- reported user's name, category, outcome): the reports are the subject's
--- own conduct, and whom they target is the pattern (lab aCasePattern).
+-- A pattern case also lists the subject's last 10 decided reports filed
+-- (day, the reported user's name, category, outcome): the reports are the
+-- subject's own conduct, and whom they target is the pattern (lab
+-- aCasePattern). Mirror of adminCaseView's patternReports. Each row names the
+-- reporter of a report case the admin can open, so:
+--   - a day, never a time: a timestamp would match the report case's created_at;
+--   - pending reports are a count only: their open cases are in the admin's list;
+--   - no name for a message's sender, the other party of a private conversation;
+--   - the call is logged as a reporter reveal of the report cases shown.
 create or replace function console.case_get(p_case_id uuid)
   returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   c moderation.conduct_cases;
   v_content jsonb;
   v_out jsonb;
+  v_pending integer;
+  v_reports jsonb;
+  v_shown uuid[];
 begin
   perform staff.require('admin');
   select * into c from moderation.conduct_cases x where x.id = p_case_id;
@@ -295,6 +313,29 @@ begin
     raise exception 'case not found' using errcode = 'P0002';
   end if;
   v_content := moderation.case_content(c);
+
+  if c.kind = 'abuse_pattern' then
+    with w as (
+      select x, moderation.report_outcome(x) as outcome
+        from public.reports x
+       where x.reporter_id = c.subject_user_id
+         and x.created_at >= coalesce((c.pattern ->> 'since')::timestamptz, '-infinity')
+         and x.created_at <= c.created_at
+    ), d as (
+      select (w.x).id, (w.x).created_at, (w.x).category, (w.x).target_type,
+             moderation.report_target_user(w.x) as target_user, w.outcome
+        from w where w.outcome <> 'pending'
+       order by (w.x).created_at desc, (w.x).id limit 10
+    )
+    select (select count(*)::int from w where w.outcome = 'pending'),
+           coalesce((select jsonb_agg(jsonb_build_object(
+                       'day', (d.created_at at time zone 'Asia/Jerusalem')::date, 'category', d.category,
+                       'target_name', case when d.target_type <> 'message' then
+                                        (select t.display_name from public.profiles t where t.id = d.target_user) end,
+                       'outcome', d.outcome) order by d.created_at desc, d.id) from d), '[]'::jsonb),
+           (select coalesce(array_agg(k.id order by k.id), '{}') from d join moderation.conduct_cases k on k.report_id = d.id)
+      into v_pending, v_reports, v_shown;
+  end if;
 
   select jsonb_build_object(
     'id', c.id, 'kind', c.kind, 'lane', c.lane, 'status', c.status,
@@ -365,19 +406,8 @@ begin
                  'decided_by_name', moderation.staff_name(a.decided_by_moderator_id))
                  from public.moderation_actions a where a.id = c.appeal_action_id),
     'pattern', c.pattern,
-    'pattern_reports', case when c.kind = 'abuse_pattern' then coalesce((
-      select jsonb_agg(jsonb_build_object('created_at', r.created_at, 'category', r.category,
-                                          'target_name', case when r.outcome <> 'pending' then
-                                            (select t.display_name from public.profiles t
-                                              where t.id = moderation.report_target_user(r.x)) end,
-                                          'outcome', r.outcome)
-                       order by r.created_at desc)
-        from (select x.created_at, x.category, x, moderation.report_outcome(x) as outcome
-                from public.reports x
-               where x.reporter_id = c.subject_user_id
-                 and x.created_at >= coalesce((c.pattern ->> 'since')::timestamptz, '-infinity')
-                 and x.created_at <= c.created_at
-               order by x.created_at desc limit 10) r), '[]'::jsonb) end,
+    'pattern_reports', v_reports,
+    'pattern_reports_pending', v_pending,
     'pattern_false_reporting', case when c.kind = 'abuse_pattern' then jsonb_build_object(
       'open_cases', (select count(*)::int from moderation.conduct_cases o
                       where o.subject_user_id = c.subject_user_id and o.kind = 'report'
@@ -399,6 +429,10 @@ begin
   ) into v_out;
 
   perform moderation.audit(auth.uid(), staff.current_role()::text, 'case.get', 'case', c.id::text, null, null);
+  if c.kind = 'abuse_pattern' then
+    perform moderation.audit(auth.uid(), staff.current_role()::text, 'case.reveal_reporter', 'case', c.id::text,
+                             jsonb_build_object('report_cases', to_jsonb(v_shown)), 'abuse pattern review');
+  end if;
   return v_out;
 end;
 $$;

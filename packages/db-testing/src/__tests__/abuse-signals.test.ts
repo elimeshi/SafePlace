@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { abuseSignalsCross } from "@safeplace/visibility-policy";
+import { abuseSignalsCross, adminCaseView, type CaseRecord } from "@safeplace/visibility-policy";
 import { createTestDb, type TestDb } from "../harness";
 import { insertPublicPost } from "../seed";
 import { STAFF, seedStaff } from "../staff-seed";
@@ -189,7 +189,7 @@ describe("deciding a pattern case", () => {
   );
 });
 
-it("case_get lists the subject's recent reports with outcomes, a media report's from the reviewed image", async () => {
+it("case_get lists the subject's recent decided reports as adminCaseView does, and logs it as a reporter reveal", async () => {
   const { u, target } = await crossing();
   await file(u, target, 1, "false_report");
   await file(u, target, 1, "content_removed");
@@ -202,19 +202,50 @@ it("case_get lists the subject's recent reports with outcomes, a media report's 
   );
   await raw(`insert into public.reports (reporter_id, target_type, target_id, category) values ($1, 'post', $2, 'contains_women')`, [u, p]);
   await raw(`update moderation.review_queue set status = 'resolved' where reporter_id = $1`, [u]);
-  await file(u, target, 1, null); // undecided: shown without whom
+  // A private message's sender is never named.
+  const conv = randomUUID();
+  await raw(`insert into public.conversations (id, participant_a, participant_b) values ($1, $2, $3)`, [conv, target, u]);
+  const [m] = await raw<{ id: string }>(`insert into public.messages (conversation_id, sender_id, text) values ($1, $2, 'hi') returning id`, [conv, target]);
+  const [mr] = await raw<{ id: string }>(
+    `insert into public.reports (reporter_id, target_type, target_id, category) values ($1, 'message', $2, 'spam') returning id`,
+    [u, m!.id]
+  );
+  await raw(`update moderation.conduct_cases set status = 'resolved', resolved_at = now(), resolution = 'dismissed' where report_id = $1`, [mr!.id]);
+  await file(u, target, 1, null); // undecided: counted, not listed
   await run();
   await file(u, target, 1, "dismissed"); // after the case opened: outside its window
   const [c] = await patterns(u);
   const view = await call("case_get($1)", [c!.id]);
+  expect(view.pattern_reports_pending).toBe(1);
   expect(view.pattern_reports).toHaveLength(10);
   expect(view.pattern_reports.slice(0, 5).map((r: J) => [r.category, r.outcome, r.target_name])).toEqual([
-    ["spam", "pending", null],
+    ["spam", "dismissed", null],
     ["contains_women", "dismissed_no_women", "u"],
     ["spam", "upheld_removed", "u"],
     ["spam", "false_report", "u"],
     ["spam", "dismissed", "u"],
   ]);
   expect(view.pattern_false_reporting).toEqual({ open_cases: 0, active_strikes: 0 });
-  expect(view.pattern).toMatchObject({ reports_filed: 14, reports_dismissed: 12, reports_upheld: 1 });
+  expect(view.pattern).toMatchObject({ reports_filed: 15, reports_dismissed: 13, reports_upheld: 1 });
+
+  const patternReports = (
+    await raw(
+      `select x.id, x.created_at, x.category, x.target_type, moderation.report_outcome(x) as outcome,
+              (select t.display_name from public.profiles t where t.id = moderation.report_target_user(x)) as target_name
+         from public.reports x
+        where x.reporter_id = $1 and x.created_at >= ($2::jsonb ->> 'since')::timestamptz and x.created_at <= $3`,
+      [u, c!.pattern, c!.created_at]
+    )
+  ).map((r) => ({ id: r.id, createdAt: r.created_at, category: r.category, targetType: r.target_type, targetName: r.target_name, outcome: r.outcome }));
+  const rec: CaseRecord = { id: c!.id, subjectUserId: u, text: null, media: [], reporterId: null, reporterReportsLast30d: 0, reporterDismissedRatio: 0, patternReports };
+  expect({
+    pendingCount: view.pattern_reports_pending,
+    rows: view.pattern_reports.map((r: J) => ({ day: r.day, category: r.category, targetName: r.target_name, outcome: r.outcome })),
+  }).toEqual(adminCaseView(rec).patternReports);
+
+  const audit = await raw(`select detail, reason from moderation.audit_log where action = 'case.reveal_reporter' and target_id = $1`, [c!.id]);
+  expect(audit).toEqual([{ reason: "abuse pattern review", detail: { report_cases: expect.any(Array) } }]);
+  // The 10 rows shown, less the contains_women media report (no case).
+  expect(await raw(`select count(*)::int as n from moderation.conduct_cases where id = any($1) and reporter_id = $2`, [audit[0]!.detail.report_cases, u]))
+    .toEqual([{ n: 9 }]);
 });

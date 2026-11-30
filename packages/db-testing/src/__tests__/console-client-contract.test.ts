@@ -78,7 +78,7 @@ const keys = <T>(o: Record<keyof T, true>) => Object.keys(o).sort();
 const QUEUE_KEYS = keys<QueueRow>({
   id: true, lane: true, reason: true, created_at: true, sla_due_at: true, context_kind: true, media_count: true,
   media_open: true, report_category: true, is_appeal: true, stuck: true, skip_count: true, claimed: true,
-  claimed_by_me: true, claimed_until: true,
+  claimed_by_me: true, claimed_until: true, sla_state: true,
 });
 const TASK_KEYS = keys<ReviewTask>({
   id: true, reason: true, contextKind: true, text: true, groupName: true, commentOn: true, uploaderLabel: true, reporterLabel: true,
@@ -118,7 +118,7 @@ describe("review flow through the wrapper", () => {
 
     const row = (await reviewer.list(null)).find((r) => r.id === t.task);
     expect(Object.keys(row!).sort()).toEqual(QUEUE_KEYS);
-    expect(row).toMatchObject({ lane: "images", context_kind: "public", media_count: 1, claimed: false, claimed_until: null });
+    expect(row).toMatchObject({ lane: "images", context_kind: "public", media_count: 1, claimed: false, claimed_until: null, sla_state: "ok" });
     expect(Date.parse(row!.sla_due_at)).toBeGreaterThan(Date.now());
 
     const until = await reviewer.claim(t.task);

@@ -10,8 +10,9 @@ import {
   slaDue,
   slaState,
   staffAllowed,
+  staffListView,
 } from "../staff";
-import type { CaseRecord, PenaltyType, ReviewTaskRecord, StaffActor, StaffRole } from "../staff";
+import type { CaseRecord, PatternReportRecord, PenaltyType, ReviewTaskRecord, StaffActor, StaffRole } from "../staff";
 
 const NOW = new Date("2026-11-22T12:00:00Z");
 const at = (hhmm: string) => new Date(`2026-11-22T${hhmm}:00Z`);
@@ -166,6 +167,36 @@ describe("adminCaseView", () => {
   });
   it("reporter is null when nobody reported", () => {
     expect(adminCaseView({ ...c, reporterId: null }).reporter).toBeNull();
+  });
+  it("pattern reports: decided only, newest first, a Jerusalem day, no name for a message's sender", () => {
+    const r = (id: string, at: string, targetType: PatternReportRecord["targetType"], outcome: string): PatternReportRecord => ({
+      id, createdAt: new Date(at), category: "spam", targetType, targetName: "Avi", outcome,
+    });
+    const view = adminCaseView({
+      ...c,
+      patternReports: [
+        r("a", "2026-11-14T21:30:00Z", "post", "dismissed"), // 23:30 in Jerusalem, still the 14th
+        r("b", "2026-11-14T22:30:00Z", "message", "upheld"), // 00:30 on the 15th
+        r("c", "2026-11-15T10:00:00Z", "user", "pending"),
+        ...Array.from({ length: 12 }, (_, i) => r(`z${i}`, "2026-11-01T10:00:00Z", "comment", "dismissed")),
+      ],
+    }).patternReports!;
+    expect(view.pendingCount).toBe(1);
+    expect(view.rows).toHaveLength(10);
+    expect(view.rows.slice(0, 2)).toEqual([
+      { day: "2026-11-15", category: "spam", targetName: null, outcome: "upheld" },
+      { day: "2026-11-14", category: "spam", targetName: "Avi", outcome: "dismissed" },
+    ]);
+  });
+});
+
+describe("staffListView", () => {
+  it.each([
+    ["senior_admin", "eli@example.com", "eli@example.com"],
+    ["admin", "eli@example.com", "eli@…"],
+    ["admin", null, null],
+  ] as const)("%s sees %s as %s", (viewer, email, shown) => {
+    expect(staffListView(viewer, { userId: "u", email })).toEqual({ userId: "u", email: shown });
   });
 });
 

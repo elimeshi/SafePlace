@@ -126,6 +126,7 @@ const adminCase = (over: Partial<AdminCase>): AdminCase => ({
   prohibited: null,
   pattern: null,
   pattern_reports: null,
+  pattern_reports_pending: null,
   pattern_false_reporting: null,
   sibling_reports: [],
   ladder: null,
@@ -235,7 +236,8 @@ describe("pattern case decisions", () => {
         last_decisions: [], reports_90d: { filed: 12, filed_dismissed_ratio: 0.92, received: 0, received_upheld: 0 },
       },
       pattern,
-      pattern_reports: [{ created_at: new Date().toISOString(), category: "spam", target_name: "Avi", outcome: "dismissed_no_women" }],
+      pattern_reports: [{ day: "2026-11-14", category: "spam", target_name: "Avi", outcome: "dismissed_no_women" }],
+      pattern_reports_pending: 2,
       pattern_false_reporting: { open_cases: 0, active_strikes: proposal === "warning" ? 0 : 1 },
     });
   it.each([
@@ -245,6 +247,7 @@ describe("pattern case decisions", () => {
     const decide = vi.fn(async () => ({ resolution: "dismissed" }));
     renderCase("admin", fakeAdmin({ get: async () => patternCase("warning"), decide }));
     expect(await screen.findByText(c.pattern.outcomes.dismissed_no_women)).toBeTruthy();
+    expect(screen.getByText(c.pattern.pending(2))).toBeTruthy();
     fireEvent.click(button(label));
     await waitFor(() => expect(decide).toHaveBeenCalledWith("c1", payload));
   });

@@ -4,6 +4,7 @@
  * Names and text are the lab's fictional samples. No media anywhere: admins
  * only ever get chips (fork 2).
  */
+import { slaState } from "@safeplace/visibility-policy";
 import type { AbusePattern, AdminApi, AdminCase, AuditRow, CaseRow, MessageContext, PatternReport, UserPage } from "../api/admin";
 import { AdminError } from "../api/admin";
 import type { AdminPreset } from "../pages/admin/context";
@@ -62,7 +63,7 @@ const PATTERN_REPORTS: PatternReport[] = (
     ["2026-11-10", "אברהם כהן", "other", "dismissed"],
     ["2026-11-09", "אברהם כהן", "contains_women", "dismissed"],
   ] as const
-).map(([d, name, category, outcome]) => ({ created_at: iso(`${d}T10:00:00`), target_name: name, category, outcome }));
+).map(([day, name, category, outcome]) => ({ day, target_name: name, category, outcome }));
 
 const cases = (): CaseRow[] =>
   CROWS.map(([lane, kind, name, target, category, a, left, x = {}], i) => ({
@@ -90,6 +91,7 @@ const cases = (): CaseRow[] =>
     taken_by_name: x.taken ? (x.taken === "mine" ? "אלי מ." : x.taken) : null,
     prohibited_group: x.group ?? null,
     pattern: kind === "abuse_pattern" ? PATTERN : null,
+    sla_state: slaState(new Date(ago(a)), new Date(ahead(left)), new Date(), [], 0.75),
   }));
 
 type Subject = NonNullable<AdminCase["subject"]>;
@@ -152,6 +154,7 @@ const base = (id: string, over: Partial<AdminCase>): AdminCase => ({
   appeal: null,
   pattern: null,
   pattern_reports: null,
+  pattern_reports_pending: null,
   pattern_false_reporting: null,
   sibling_reports: [
     { id: "C-2039", category: "harassment", created_at: ago(180) },
@@ -266,6 +269,7 @@ function caseFor(name: string): AdminCase {
         sibling_reports: [],
         pattern: PATTERN,
         pattern_reports: PATTERN_REPORTS,
+        pattern_reports_pending: 2,
         pattern_false_reporting: { open_cases: 0, active_strikes: 0 },
       });
     case "aBanConfirm":

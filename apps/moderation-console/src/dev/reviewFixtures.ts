@@ -4,6 +4,7 @@
  * Rows and text follow the lab's fictional samples. Media is the lab's
  * abstract placeholder scene: never a photo, never a person.
  */
+import { slaState } from "@safeplace/visibility-policy";
 import type { HistoryRow, QueueRow, ReviewApi, ReviewTask } from "../api/review";
 import { ReviewError } from "../api/review";
 import type { TaskPreset } from "../pages/review/context";
@@ -46,6 +47,7 @@ const queue = (): QueueRow[] =>
     claimed: flag === "mine" || flag === "other",
     claimed_by_me: flag === "mine",
     claimed_until: flag === "mine" ? ahead(7.2) : flag === "other" ? ahead(5) : null,
+    sla_state: slaState(new Date(ago(a)), new Date(ahead(left)), new Date(), [], 0.75),
   }));
 
 function task(name: string, id: string): ReviewTask {
