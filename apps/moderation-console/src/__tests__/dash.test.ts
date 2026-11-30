@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { lastDays, pct, type ClassificationLogRow, type DashDay } from "../api/dash";
-import { answer, dur, outcome } from "../pages/admin/DashboardPages";
+import { answer, dur, model, outcome } from "../pages/admin/DashboardPages";
 
 describe("dashboard formatting (lab values)", () => {
   it.each([
@@ -13,8 +13,13 @@ describe("dashboard formatting (lab values)", () => {
 
   const Z = { sex: 0, violence: 0, religion: 0, addictions: 0 } as const;
   const r = (over: Partial<ClassificationLogRow>): ClassificationLogRow => ({
-    at: "", media_item_id: "m", provider: "anthropic", model_id: "claude-haiku-5-5", copy_of: null, verdict: "levels",
-    confidence: 0.9, levels: Z, outcome: "general", latency_ms: 1, ...over,
+    id: "s", at: "", media_item_id: "m", provider: "anthropic", model_id: "claude-haiku-5-5", escalated_model_id: null, copy_of: null,
+    verdict: "levels", confidence: 0.9, levels: Z, outcome: "general", latency_ms: 1, ...over,
+  });
+  it("model column: primary, primary → escalation, or dedupe", () => {
+    expect([r({}), r({ escalated_model_id: "claude-sonnet-5-5" }), r({ provider: "dedupe", model_id: null })].map(model)).toEqual(
+      ["haiku-5-5", "haiku-5-5 → sonnet-5-5", "dedupe"]
+    );
   });
   it.each([
     [r({}), "הכול 0", "כללי"],

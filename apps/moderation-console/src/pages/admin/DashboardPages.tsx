@@ -47,6 +47,11 @@ export function answer(r: ClassificationLogRow): string {
   return up.length ? up.map((g) => `${reviewCopy.groups[g].he} ${lv[g]}`).join(" · ") : a.all0;
 }
 
+const short = (id: string) => id.replace(/^claude-/, "");
+/** "haiku-5-5", "haiku-5-5 → sonnet-5-5" when escalated, "dedupe" for a copy. */
+export const model = (r: ClassificationLogRow) =>
+  r.model_id ? [r.model_id, r.escalated_model_id].filter(Boolean).map((m) => short(m!)).join(" → ") : r.provider;
+
 /** "מסונן" when a level is above 0 (some viewers' filters apply), else the lifecycle state. */
 export function outcome(r: ClassificationLogRow): string {
   const o = d.classifier.outcome;
@@ -286,8 +291,8 @@ export function ClassifierPage() {
           <>
             <div className="c-tiles" style={{ gridTemplateColumns: "repeat(5,1fr)" }}>
               <Tile label={k.classified} value={num(stats.total)} />
-              <Tile label={k.escalated} value={pct(share(stats.escalated, stats.total))} />
-              <Tile label={k.human} value={pct(share(stats.human, stats.total))} />
+              <Tile label={k.escalated} value={pct(share(stats.escalated, stats.model))} />
+              <Tile label={k.human} value={pct(share(stats.human, stats.model))} />
               <Tile label={k.dedupe} value={pct(share(stats.dedupe, stats.total))} />
               <Tile label={k.latency} value={dur(stats.median_latency_s)} />
             </div>
@@ -315,7 +320,7 @@ export function ClassifierPage() {
                     <b>{k.refusals}</b>
                   </td>
                   <td colSpan={4} className="num">
-                    {pct(share(stats.refused, stats.total))}
+                    {pct(share(stats.refused, stats.model))}
                   </td>
                 </tr>
               </Table>
@@ -324,12 +329,12 @@ export function ClassifierPage() {
               ) : (
                 <Table columns={k.logColumns}>
                   {log.map((r) => (
-                    <tr key={`${r.media_item_id}-${r.at}`}>
+                    <tr key={r.id}>
                       <td className="num">
                         {hm(r.at)}:{String(new Date(r.at).getSeconds()).padStart(2, "0")}
                       </td>
                       <td style={ltr}>{shortId(r.media_item_id)}</td>
-                      <td style={ltr}>{r.model_id ? r.model_id.replace(/^claude-/, "") : r.provider}</td>
+                      <td style={ltr}>{model(r)}</td>
                       <td>{answer(r)}</td>
                       <td className="num">{r.verdict === "levels" && r.confidence > 0 ? r.confidence.toFixed(2) : "—"}</td>
                       <td>{outcome(r)}</td>

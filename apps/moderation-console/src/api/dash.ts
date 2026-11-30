@@ -62,10 +62,12 @@ export interface GroupCounts {
   uncertain: number;
   l3: number;
 }
+/** `total` and `dedupe`: every score row. The other counts are over `model`, the rows a model answered. */
 export interface DashClassifier {
   total: number;
-  human: number;
   dedupe: number;
+  model: number;
+  human: number;
   refused: number;
   /** Uploads the escalation model re-asked. */
   escalated: number;
@@ -74,11 +76,15 @@ export interface DashClassifier {
 }
 
 export interface ClassificationLogRow {
+  /** The score row; with `at`, the paging key. */
+  id: string;
   at: string;
   media_item_id: string;
   provider: string;
-  /** Null for a dedupe row; `copy_of` names the source. */
+  /** The primary model; null for a dedupe row (`copy_of` names the source). */
   model_id: string | null;
+  /** The escalation model, when it re-asked the undecided groups. */
+  escalated_model_id: string | null;
   copy_of: string | null;
   verdict: "levels" | "refused" | "duplicate" | "unsupported_media";
   confidence: number;
@@ -91,7 +97,8 @@ export interface DashApi {
   dashOps(): Promise<DashOps>;
   dashReviewers(days: DashDays): Promise<DashReviewers>;
   dashClassifier(days: DashDays): Promise<DashClassifier>;
-  classificationLog(before?: string | null, limit?: number): Promise<ClassificationLogRow[]>;
+  /** Newest first; `before` is the last row of the previous page. */
+  classificationLog(before?: { at: string; id: string } | null, limit?: number): Promise<ClassificationLogRow[]>;
 }
 
 export function dashRpcs(rpc: <T>(fn: string, args?: Record<string, unknown>) => Promise<T>): DashApi {
@@ -99,7 +106,8 @@ export function dashRpcs(rpc: <T>(fn: string, args?: Record<string, unknown>) =>
     dashOps: () => rpc("dash_ops"),
     dashReviewers: (days) => rpc("dash_reviewers", { p_days: days }),
     dashClassifier: (days) => rpc("dash_classifier", { p_days: days }),
-    classificationLog: (before = null, limit = 50) => rpc("classification_log", { p_before: before, p_limit: limit }),
+    classificationLog: (before = null, limit = 50) =>
+      rpc("classification_log", { p_before: before?.at ?? null, p_limit: limit, p_before_id: before?.id ?? null }),
   };
 }
 

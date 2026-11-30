@@ -65,14 +65,14 @@ const at = (h: number, m: number, s: number) => {
   return d.toISOString();
 };
 const Z = { sex: 0, violence: 0, religion: 0, addictions: 0 };
-const row = (a: string, id: string, model: string | null, verdict: ClassificationLogRow["verdict"], conf: number, levels: ClassificationLogRow["levels"], outcome: ClassificationLogRow["outcome"], ms: number, copy: string | null = null): ClassificationLogRow => ({
-  at: a, media_item_id: id, provider: model ? "anthropic" : "dedupe", model_id: model, copy_of: copy, verdict, confidence: conf, levels, outcome, latency_ms: ms,
+const row = (a: string, id: string, model: string | null, verdict: ClassificationLogRow["verdict"], conf: number, levels: ClassificationLogRow["levels"], outcome: ClassificationLogRow["outcome"], ms: number, copy: string | null = null, esc: string | null = null): ClassificationLogRow => ({
+  id: `s-${id}`, at: a, media_item_id: id, provider: model ? "anthropic" : "dedupe", model_id: model, escalated_model_id: esc, copy_of: copy, verdict, confidence: conf, levels, outcome, latency_ms: ms,
 });
 // Lab aClassifier log; the uncertain row shows no confidence (the pipeline stores 0 for an item sent to a human).
 const LOG = () => [
   row(at(11, 4, 58), "m_51d2", "claude-haiku-5-5", "levels", 0.93, { ...Z, sex: 1 }, "contains_women", 2100),
   row(at(11, 4, 51), "m_51d1", null, "duplicate", 1, Z, "general", 10, "m_40aa"),
-  row(at(11, 4, 40), "m_51d0", "claude-sonnet-5-5", "levels", 0, { ...Z, sex: "uncertain" }, "pending_review", 5800),
+  row(at(11, 4, 40), "m_51d0", "claude-haiku-5-5", "levels", 0, { ...Z, sex: "uncertain" }, "pending_review", 5800, null, "claude-sonnet-5-5"),
   row(at(11, 4, 33), "m_51cf", "claude-haiku-5-5", "levels", 0.97, Z, "general", 1900),
   row(at(11, 4, 20), "m_51ce", "claude-haiku-5-5", "refused", 0, null, "pending_review", 1200),
   row(at(11, 4, 2), "m_51cd", "claude-haiku-5-5", "levels", 0.88, { ...Z, violence: 1 }, "general", 2300),
@@ -93,10 +93,11 @@ export function fixtureDashApi(name: string): DashApi {
     }),
     dashClassifier: async () => ({
       total: 4210,
-      human: 131,
       dedupe: 758,
-      refused: 8,
-      escalated: 261,
+      model: 3452,
+      human: 107,
+      refused: 7,
+      escalated: 214,
       median_latency_s: 2.4,
       groups: {
         sex: { n: 10000, l0: 7100, l12: 2700, uncertain: 160, l3: 10 },

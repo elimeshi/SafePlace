@@ -146,24 +146,59 @@ describe("aggregates", () => {
     expect(by.reviewer2).toMatchObject({ decisions: 1, agree_of: 0, changed_on_appeal: 0, skips: 0 });
   });
 
-  it("dash_classifier: counts per outcome and per group level", async () => {
+  it("dash_classifier: dedupe over every row; model rates and group levels over model-answered rows", async () => {
     const c = await call(STAFF.admin, "dash_classifier(1)");
-    expect(c).toMatchObject({ total: 4, human: 2, dedupe: 1, refused: 1, escalated: 1 });
-    expect(c.groups.sex).toEqual({ n: 3, l0: 2, l12: 0, uncertain: 1, l3: 0 });
-    expect(c.groups.violence).toMatchObject({ n: 3, l0: 3 });
+    expect(c).toMatchObject({ total: 4, dedupe: 1, model: 3, human: 2, refused: 1, escalated: 1 });
+    expect(c.groups.sex).toEqual({ n: 2, l0: 1, l12: 0, uncertain: 1, l3: 0 }); // the dedupe copy is not counted
+    expect(c.groups.violence).toMatchObject({ n: 2, l0: 2 });
     expect(c.median_latency_s).toBeGreaterThanOrEqual(0);
   });
 
   it("classification_log: newest first, metadata only, a dedupe row names its source", async () => {
     const rows = await db.asStaff(STAFF.admin, (q) => q.query<J>(`select * from console.classification_log(null, 10)`)).then((r) => r.rows);
     expect(rows).toHaveLength(4);
-    expect(Object.keys(rows[0]!).sort()).toEqual(
-      ["at", "confidence", "copy_of", "latency_ms", "levels", "media_item_id", "model_id", "outcome", "provider", "verdict"]
-    );
+    expect(Object.keys(rows[0]!).sort()).toEqual([
+      "at", "confidence", "copy_of", "escalated_model_id", "id", "latency_ms", "levels", "media_item_id", "model_id", "outcome", "provider", "verdict",
+    ]);
     const dup = rows.find((x) => x.provider === "dedupe")!;
     expect([dup.copy_of, dup.model_id, dup.media_item_id]).toEqual([m[0], null, m[1]]);
     expect(rows.find((x) => x.media_item_id === m[0])!.confidence).toBe(0.97);
-    expect(rows.find((x) => x.media_item_id === m[3])!.model_id).toBe("claude-sonnet-5-5"); // the model that decided
+    const esc = rows.find((x) => x.media_item_id === m[3])!;
+    expect([esc.model_id, esc.escalated_model_id]).toEqual(["claude-haiku-5-5", "claude-sonnet-5-5"]);
+  });
+});
+
+// Review regressions (8b independent review).
+describe("review fixes", () => {
+  it("posts per day count published posts only", async () => {
+    const posts = async () => sum((await call(STAFF.admin, "dash_ops()")).days, (d) => d.posts);
+    const before = await posts();
+    await raw(`insert into public.posts (id, author_id, text, status) values ($1, $2, 'draft', 'draft')`, [randomUUID(), uploader]);
+    expect(await posts()).toBe(before);
+  });
+
+  it("a prohibited verdict where the AI was uncertain in that group is not compared", async () => {
+    const [r] = await raw(`select moderation.agrees_with_ai(null, 'sex', '{"sex":"uncertain","violence":0}'::jsonb) as a`);
+    expect(r!.a).toBeNull();
+  });
+
+  it("an admin's review-area work is not listed among reviewers", async () => {
+    await raw(`insert into moderation.media_decisions (media_item_id, reviewer_id, levels) values ($1, $2, '{"sex":0}')`, [m[0], STAFF.senior]);
+    const r = await call(STAFF.admin, "dash_reviewers(1)");
+    expect(r.rows.map((x: J) => x.name).sort()).toEqual(["reviewer", "reviewer2"]);
+  });
+
+  it("the log pages over rows with the same timestamp, and a 25-day backlog fits its latency", async () => {
+    await raw(`update moderation.classification_jobs set created_at = now() - interval '25 days' where media_item_id = $1`, [m[4]]);
+    await raw(`select moderation.complete_classification_job($1, 'general', 'anthropic', 'claude-haiku-5-5', 'levels', 0.9, 0, $2)`, [m[4], ZERO]);
+    await raw(`select moderation.complete_classification_job($1, 'general', 'anthropic', 'claude-haiku-5-5', 'levels', 0.9, 0, $2)`, [m[5], ZERO]);
+    await raw(`update moderation.classification_scores set created_at = date_trunc('second', now()) + interval '1 day' where media_item_id = any($1)`, [[m[4], m[5]]]);
+    const page = (before: J | null) =>
+      db.asStaff(STAFF.admin, (q) => q.query<J>(`select * from console.classification_log($1, 1, $2)`, [before?.at ?? null, before?.id ?? null])).then((r) => r.rows[0]!);
+    const first = await page(null);
+    const second = await page(first);
+    expect([first.media_item_id, second.media_item_id].sort()).toEqual([m[4], m[5]].sort());
+    expect(Number([first, second].find((x) => x.media_item_id === m[4])!.latency_ms)).toBeGreaterThan(2 ** 31);
   });
 });
 

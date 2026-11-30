@@ -176,14 +176,16 @@ create function moderation.dash_since(p_days integer)
 $$;
 
 -- Did a reviewer's decision match the AI's answer? Compared on the groups the
--- AI gave a number for; a prohibited verdict matches a level 3 in that group.
+-- AI gave a number for; a prohibited verdict matches a level 3 in that group
+-- (not comparable when the AI was uncertain in that group).
 -- Null when there is nothing to compare (no AI answer, or uncertain everywhere).
 create function moderation.agrees_with_ai(p_levels jsonb, p_group text, p_ai jsonb)
   returns boolean language sql immutable set search_path = '' as $$
   select case
     when p_ai is null or jsonb_typeof(p_ai) <> 'object' then null
     when not exists (select 1 from jsonb_each(p_ai) e where jsonb_typeof(e.value) = 'number') then null
-    when p_group is not null then p_ai -> p_group = '3'::jsonb
+    when p_group is not null then
+      case when jsonb_typeof(p_ai -> p_group) = 'number' then p_ai -> p_group = '3'::jsonb end
     else not exists (
       select 1 from jsonb_each(p_ai) e
        where jsonb_typeof(e.value) = 'number' and (p_levels -> e.key) is distinct from e.value)
@@ -245,7 +247,8 @@ begin
   ), platform as (
     select x.k, (x.at at time zone 'Asia/Jerusalem')::date as day, count(*) as n
       from (select 'signups' as k, p.created_at as at from public.profiles p where p.created_at >= v_from
-            union all select 'posts', p.created_at from public.posts p where p.created_at >= v_from
+            -- Published posts only, on the day they were published (drafts are author-only).
+            union all select 'posts', p.published_at from public.posts p where p.status = 'published' and p.published_at >= v_from
             union all select 'reports', r.created_at from public.reports r where r.created_at >= v_from) x
      group by 1, 2
   ), days as (
@@ -253,14 +256,15 @@ begin
       from generate_series(v_from at time zone 'Asia/Jerusalem', v_now at time zone 'Asia/Jerusalem', interval '1 day') d
   ), calls as (
     -- One primary call per model-classified upload, plus one escalation call when re-asked.
+    -- The offline stub (development) costs nothing.
     select x.model, x.escalation, count(*) as n, (k.price_per_1k ->> x.model)::numeric as price
       from (select s.model_id as model, false as escalation
               from moderation.classification_scores s
-             where s.created_at >= v_month and s.provider <> 'dedupe' and s.verdict in ('levels', 'refused')
+             where s.created_at >= v_month and s.provider not in ('dedupe', 'stub') and s.verdict in ('levels', 'refused')
             union all
             select s.escalated_model_id, true
               from moderation.classification_scores s
-             where s.created_at >= v_month and s.escalated_model_id is not null) x
+             where s.created_at >= v_month and s.provider <> 'stub' and s.escalated_model_id is not null) x
      cross join moderation.moderation_config k
      group by x.model, x.escalation, k.price_per_1k
   )
@@ -297,8 +301,9 @@ end;
 $$;
 
 -- --- console.dash_reviewers(days) ------------------------------------------------------------
--- One row per active reviewer, plus any staff member with review activity in
--- the range. Decisions exclude copies a decision propagated to (fork 19).
+-- One row per member with the reviewer role: active, or with review activity in
+-- the range. Admins working in the review area are not listed. Decisions
+-- exclude copies a decision propagated to (fork 19).
 create function console.dash_reviewers(p_days integer)
   returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -320,9 +325,11 @@ begin
       from moderation.media_decisions x
      where x.created_at >= v_from and x.propagated_from is null
   ), people as (
-    select m.user_id from staff.members m where m.role = 'reviewer' and m.active
-    union select d.reviewer_id from d
-    union select s.reviewer_id from moderation.review_skips s where s.created_at >= v_from
+    select m.user_id from staff.members m
+     where m.role = 'reviewer'
+       and (m.active
+            or exists (select 1 from d where d.reviewer_id = m.user_id)
+            or exists (select 1 from moderation.review_skips s where s.reviewer_id = m.user_id and s.created_at >= v_from))
   ), stats as (
     select jsonb_build_object(
       'id', p.user_id,
@@ -356,9 +363,12 @@ end;
 $$;
 
 -- --- console.dash_classifier(days) ---------------------------------------------------------------
--- Counts the screen turns into rates. Per group: the level the score row
--- recorded (resolved levels, or the model's raw answer for an item sent to a
--- human). Latency: job enqueued → verdict written.
+-- Counts the screen turns into rates. `total` and `dedupe` cover every score
+-- row (the dedupe hit rate); `model` is the rows a model answered (not dedupe,
+-- not unsupported media), the base of the escalation, human, refusal and
+-- per-group rates. Per group: the level the score row recorded (resolved
+-- levels, or the model's raw answer for an item sent to a human).
+-- Latency: job enqueued → verdict written.
 create function console.dash_classifier(p_days integer)
   returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -378,6 +388,8 @@ begin
       from moderation.classification_scores x
       left join moderation.classification_jobs j on j.media_item_id = x.media_item_id
      where x.created_at >= v_from and x.expires_at > now()
+  ), sm as (
+    select * from s where s.provider <> 'dedupe' and s.verdict in ('levels', 'refused')
   ), g as (
     select e.key as grp,
            jsonb_build_object(
@@ -387,16 +399,17 @@ begin
              'uncertain', count(*) filter (where e.value = '"uncertain"'::jsonb),
              'l3', count(*) filter (where e.value = '3'::jsonb)
            ) as j
-      from s, jsonb_each(case when jsonb_typeof(s.levels) = 'object' then s.levels else '{}' end) e
+      from sm, jsonb_each(case when jsonb_typeof(sm.levels) = 'object' then sm.levels else '{}' end) e
      where e.key in ('sex', 'violence', 'religion', 'addictions')
      group by e.key
   )
   select jsonb_build_object(
     'total', (select count(*) from s),
-    'human', (select count(*) from s where s.resolved_classification = 'pending_review'),
     'dedupe', (select count(*) from s where s.provider = 'dedupe'),
-    'refused', (select count(*) from s where s.verdict = 'refused'),
-    'escalated', (select count(*) from s where s.escalated_model_id is not null),
+    'model', (select count(*) from sm),
+    'human', (select count(*) from sm where sm.resolved_classification = 'pending_review'),
+    'refused', (select count(*) from sm where sm.verdict = 'refused'),
+    'escalated', (select count(*) from sm where sm.escalated_model_id is not null),
     'median_latency_s', (select round(percentile_cont(0.5) within group (order by extract(epoch from s.created_at - s.job_at))::numeric, 2)
                            from s where s.job_at is not null),
     'groups', coalesce((select jsonb_object_agg(g.grp, g.j) from g), '{}')
@@ -406,33 +419,45 @@ end;
 $$;
 
 -- --- console.classification_log(before, limit) ----------------------------------------------------
--- Newest first, keyset by `before`. Metadata only (ADR 0011): no woman
--- probability, no storage path, no image. A dedupe row names its source copy.
-create function console.classification_log(p_before timestamptz default null, p_limit integer default 50)
-  returns table (
-    at timestamptz, media_item_id uuid, provider text, model_id text, copy_of uuid, verdict text,
-    confidence double precision, levels jsonb, outcome public.media_classification, latency_ms integer
+-- Newest first, keyset on (at, id): pass the last row's `at` and `id` for the
+-- next page (`p_before` alone pages by time only). Metadata only (ADR 0011): no
+-- woman probability, no storage path, no image. A dedupe row names its source
+-- copy; an escalated row names both models.
+create function console.classification_log(
+  p_before timestamptz default null, p_limit integer default 50, p_before_id uuid default null
+) returns table (
+    id uuid, at timestamptz, media_item_id uuid, provider text, model_id text, escalated_model_id text,
+    copy_of uuid, verdict text, confidence double precision, levels jsonb,
+    outcome public.media_classification, latency_ms bigint
   ) language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_column
 begin
   perform staff.require('admin');
   perform moderation.audit(auth.uid(), staff.current_role()::text, 'dash.classification_log', null, null,
-                           jsonb_build_object('before', p_before, 'limit', p_limit), null);
+                           jsonb_build_object('before', p_before, 'before_id', p_before_id, 'limit', p_limit), null);
   return query
-  select s.created_at, s.media_item_id, s.provider,
-         -- The model whose answer decided: the escalation model when it was asked.
-         case when s.provider = 'dedupe' then null else coalesce(s.escalated_model_id, s.model_id) end,
+  select s.id, s.created_at, s.media_item_id, s.provider,
+         case when s.provider = 'dedupe' then null else s.model_id end,
+         s.escalated_model_id,
          case when s.provider = 'dedupe' then substring(s.model_id from '^copy:([0-9a-f-]{36})$')::uuid end,
          s.verdict, s.confidence::float8, s.levels, s.resolved_classification,
-         (extract(epoch from s.created_at - j.created_at) * 1000)::int
+         (extract(epoch from s.created_at - j.created_at) * 1000)::bigint
     from moderation.classification_scores s
     left join moderation.classification_jobs j on j.media_item_id = s.media_item_id
    where s.expires_at > now()
-     and (p_before is null or s.created_at < p_before)
-   order by s.created_at desc, s.id
+     and (p_before is null
+          or s.created_at < p_before
+          or (p_before_id is not null and s.created_at = p_before and s.id < p_before_id))
+   order by s.created_at desc, s.id desc
    limit greatest(1, least(coalesce(p_limit, 50), 200));
 end;
 $$;
+
+-- --- indexes for the range scans above ---------------------------------------------------------
+create index if not exists idx_scores_created on moderation.classification_scores (created_at desc, id);
+create index if not exists idx_jobs_created on moderation.classification_jobs (created_at);
+create index if not exists idx_profiles_created on public.profiles (created_at);
+create index if not exists idx_reports_created on public.reports (created_at);
 
 -- --- grants ------------------------------------------------------------------------------------------
 revoke all on function
@@ -446,11 +471,11 @@ revoke all on function
   console.dash_ops(),
   console.dash_reviewers(integer),
   console.dash_classifier(integer),
-  console.classification_log(timestamptz, integer)
+  console.classification_log(timestamptz, integer, uuid)
   from public, anon;
 grant execute on function
   console.dash_ops(),
   console.dash_reviewers(integer),
   console.dash_classifier(integer),
-  console.classification_log(timestamptz, integer)
+  console.classification_log(timestamptz, integer, uuid)
   to authenticated;

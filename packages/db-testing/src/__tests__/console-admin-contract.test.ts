@@ -327,7 +327,7 @@ describe("dashboards through the wrapper (8b)", () => {
     expect(await admin.dashClassifier(1)).toMatchObject({ total: 1, escalated: 0, groups: { sex: { n: 1, l0: 1 } } });
     const [row] = await admin.classificationLog(null, 5);
     expect(row).toMatchObject({ media_item_id: m, model_id: "claude-haiku-5-5", verdict: "levels", confidence: 0.9, outcome: "general" });
-    expect(await admin.classificationLog(row!.at)).toEqual([]);
+    expect(await admin.classificationLog(row)).toEqual([]);
   });
 
   it.each<[string, () => Promise<unknown>, AdminErrorCode]>([
