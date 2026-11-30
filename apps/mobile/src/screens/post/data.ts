@@ -11,6 +11,7 @@ import {
   likeComment,
   likePost,
   muteUser,
+  blockUser,
   postContextOf,
   removeMedia,
   reportContent,
@@ -116,6 +117,7 @@ export interface PostBackend {
   setCommentLiked(commentId: string, liked: boolean): Promise<void>;
   sendComment(p: SendCommentParams): Promise<Comment>;
   mute(userId: string): Promise<void>;
+  block(userId: string): Promise<void>;
   report(target: { type: ReportTargetType; id: string }, category: ReportCategory, details: string): Promise<void>;
   shareToGroup(postId: string, groupId: string): Promise<void>;
   removeMedia(mediaId: string): Promise<void>;
@@ -289,6 +291,7 @@ export function createSupabaseBackend(supabase: SupabaseClient, userId: string):
     },
 
     mute: (id) => muteUser(supabase, userId, id),
+    block: (id) => blockUser(supabase, userId, id),
     report: (target, category, details) =>
       reportContent(supabase, {
         reporterId: userId,

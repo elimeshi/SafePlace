@@ -20,6 +20,8 @@ export interface ReportSheetProps {
   categories?: readonly string[];
   detailsPlaceholder?: string;
   submitLabel?: string;
+  /** Personal-lab `reportUser`: full 13px rows with the chosen one on the ground (the post report is dense). */
+  roomy?: boolean;
 }
 
 /**
@@ -38,11 +40,19 @@ export function ReportSheet({
   categories = sheetCopy.report.categories,
   detailsPlaceholder = sheetCopy.report.details,
   submitLabel = sheetCopy.report.submit,
+  roomy = false,
 }: ReportSheetProps) {
   return (
     <BottomSheet title={title} subtitle={subtitle} onDismiss={onDismiss} testID="report-sheet">
       {categories.map((c, i) => (
-        <SheetRow key={c} dense label={c} control={{ type: "radio", checked: value === i }} onPress={() => onChange?.(i)} />
+        <SheetRow
+          key={c}
+          dense={!roomy}
+          selected={roomy && value === i}
+          label={c}
+          control={{ type: "radio", checked: value === i }}
+          onPress={() => onChange?.(i)}
+        />
       ))}
       <FlowTextInput
         multiline

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Avatar } from "../content/Avatar";
 import { Icon, type IconName } from "../content/Icon";
@@ -11,6 +12,8 @@ export interface PeopleRowProps {
   /** Already resolved for this viewer (block list: never a photo, plan §7). */
   avatarSrc?: string;
   avatarPreset?: number | null;
+  /** Stand-in inside the disc (dev fixtures: the lab's abstract scene, never a person). */
+  avatarSlot?: ReactNode;
   /** 46 in people lists, 44 in the block list. */
   avatarSize?: number;
   /** Secondary mini button at the end: "הסרת מעקב", "ביטול חסימה". */
@@ -28,6 +31,7 @@ export function PeopleRow({
   subtitle,
   avatarSrc,
   avatarPreset,
+  avatarSlot,
   avatarSize = 46,
   actionLabel,
   onAction,
@@ -38,7 +42,7 @@ export function PeopleRow({
   const s = resolvePeopleRowStyle(divider);
   return (
     <Pressable accessibilityRole={onPress ? "button" : undefined} disabled={!onPress} onPress={onPress} style={s.row} testID={testID}>
-      <Avatar src={avatarSrc} preset={avatarPreset} name={name} size={avatarSize} />
+      <Avatar src={avatarSrc} preset={avatarPreset} slot={avatarSlot} name={name} size={avatarSize} />
       <View style={s.text}>
         <Text style={s.name} numberOfLines={1}>
           {name}

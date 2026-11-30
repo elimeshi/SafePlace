@@ -1,4 +1,5 @@
 import { BottomSheet, SheetDivider, SheetGroupLabel } from "./BottomSheet";
+import { BlockSheetRow } from "./PostSheets";
 import { SheetRow } from "./SheetRow";
 import { sheetCopy } from "./copy";
 
@@ -8,6 +9,8 @@ export interface CommentMenuSheetProps {
   authorName: string;
   onReport?: () => void;
   onMute?: () => void;
+  /** Someone else's comment: adds the danger "block <name>" row (07 §7.3). */
+  onBlock?: () => void;
   onDismiss?: () => void;
   copy?: Partial<typeof sheetCopy.commentMenu>;
 }
@@ -17,7 +20,7 @@ export interface CommentMenuSheetProps {
  * not a block — hides their posts and comments from you). Yours: greyed edit /
  * delete. The lab draws both groups in one catalog sheet; a real sheet shows one.
  */
-export function CommentMenuSheet({ own, authorName, onReport, onMute, onDismiss, copy }: CommentMenuSheetProps) {
+export function CommentMenuSheet({ own, authorName, onReport, onMute, onBlock, onDismiss, copy }: CommentMenuSheetProps) {
   const c = { ...sheetCopy.commentMenu, ...copy };
   return (
     <BottomSheet onDismiss={onDismiss} testID="comment-menu">
@@ -32,6 +35,7 @@ export function CommentMenuSheet({ own, authorName, onReport, onMute, onDismiss,
           <SheetGroupLabel>{c.theirs(authorName)}</SheetGroupLabel>
           <SheetRow icon="flag" label={c.report} onPress={onReport} />
           <SheetRow icon="mute" label={c.mute(authorName)} hint={c.muteHint} onPress={onMute} />
+          {onBlock ? <BlockSheetRow name={authorName} onPress={onBlock} /> : null}
         </>
       )}
     </BottomSheet>

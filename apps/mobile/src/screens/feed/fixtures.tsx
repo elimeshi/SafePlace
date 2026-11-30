@@ -55,7 +55,7 @@ export function fixtureMediaSlot(url: string | null | undefined): ReactNode | nu
 const NOW = () => Date.now();
 const ago = (minutes: number) => new Date(NOW() - minutes * 60_000).toISOString();
 
-const media = (id: string, key: SceneKey, classification: MediaView["classification"] = "general", levels: MediaView["levels"] = null): MediaView => ({
+export const media = (id: string, key: SceneKey, classification: MediaView["classification"] = "general", levels: MediaView["levels"] = null): MediaView => ({
   id,
   classification,
   filtered: false,
@@ -64,7 +64,7 @@ const media = (id: string, key: SceneKey, classification: MediaView["classificat
   storagePath: id,
   url: `fixture:${key}`,
 });
-const filteredMedia = (id: string): MediaView => ({
+export const filteredMedia = (id: string): MediaView => ({
   id,
   classification: "contains_women",
   filtered: true,
@@ -96,7 +96,7 @@ const VIEWER: Viewer = {
   banned: false,
 };
 
-function entry(p: {
+export function entry(p: {
   id: string;
   author: string;
   authorId?: string;
@@ -257,6 +257,7 @@ export function createFixtureApi(scene: FixtureScene): FeedApi {
     feedback: ok,
     report: ok,
     follow: ok,
+    block: ok,
     setFollowedOnly: ok,
     copyLinkFor: () => (scene.noCopyLink ? null : "https://fixture.invalid/post"),
     shareTargetFor: () => Promise.resolve({ groupId: "g1", name: "שכונת רמות" }),

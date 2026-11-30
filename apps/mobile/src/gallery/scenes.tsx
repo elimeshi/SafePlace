@@ -49,6 +49,7 @@ import {
   TopZones,
 } from "./fixtures";
 import { contentNoticeProps } from "@/lib/contentNotice";
+import { SCENES_5A_PROFILE } from "./scenes-5a-profile";
 
 /**
  * The 24 lab screens (docs/design/phase-4-feed/feed-lab.html, `?screen=<name>`)
@@ -425,6 +426,7 @@ export const SCENES: Record<string, () => ReactElement> = {
       </ExpandedPanel>
     </Phone>
   ),
+  ...SCENES_5A_PROFILE,
 };
 
 export const SCENE_NAMES = Object.keys(SCENES);

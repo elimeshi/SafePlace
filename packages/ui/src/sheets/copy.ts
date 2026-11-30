@@ -16,6 +16,7 @@ export const sheetCopy = {
     dontSuggest: (name: string) => `אל תציע לי את ${name}`,
     why: "למה אני רואה את זה?",
     save: "שמירת הפוסט",
+    unsave: "הסרה מהשמורים",
     report: "דיווח על הפוסט",
     copyLink: "העתקת קישור",
     mute: (name: string) => `השתקת ${name}`,
@@ -23,6 +24,7 @@ export const sheetCopy = {
   },
   ownPostMenu: {
     save: "שמירת הפוסט",
+    unsave: "הסרה מהשמורים",
     copyLink: "העתקת קישור",
     edit: "עריכת הפוסט",
     soon: "בקרוב",
@@ -55,6 +57,11 @@ export const sheetCopy = {
     edit: "עריכת התגובה",
     delete: "מחיקת התגובה",
     soon: "בקרוב",
+  },
+  /** 07 §7.3 (personal-lab `blockRow`): the danger row in the post, comment and profile menus. */
+  block: {
+    row: (name: string) => `חסימת ${name}`,
+    hint: "אף אחד מכם לא יראה את התוכן של השני",
   },
   report: {
     title: "דיווח על הפוסט",

@@ -38,13 +38,16 @@ import { useFeed } from "./useFeed";
 import { useRestriction } from "@/screens/restriction/context";
 import { SuspensionBanner } from "@/screens/restriction/SuspensionBanner";
 import { toSpaceProps } from "./viewModel";
+import { profileCopy } from "@/screens/profile/copy";
+import { BlockConfirmSheet } from "@/screens/profile/parts";
 
 type Sheet =
   | { type: "plus" }
   | { type: "menu"; id: string }
   | { type: "why"; id: string }
   | { type: "report"; id: string }
-  | { type: "share"; id: string };
+  | { type: "share"; id: string }
+  | { type: "block"; id: string };
 
 const TOAST_MS = 3000;
 const REPORT_TOAST_BOTTOM = 96;
@@ -100,7 +103,7 @@ export function FeedScreen() {
         ? { type: scene.sheet, id: scene.entries[0]?.item.id ?? "" }
         : null
   );
-  const [toast, setToast] = useState(scene?.toast ?? false);
+  const [toast, setToast] = useState<string | null>(scene?.toast ? feedbackCopy.reportSent : null);
   const [reportCategory, setReportCategory] = useState<number | null>(scene?.sheet === "report" ? 1 : null);
   const [reportDetails, setReportDetails] = useState("");
   const [followedOnly, setFollowedOnly] = useState(false);
@@ -153,7 +156,7 @@ export function FeedScreen() {
   const actions: FeedPostActions = useMemo(
     () => ({
       open: (id) => go(`/post/${id}`),
-      openAuthor: (id) => go(`/author/${id}`),
+      openAuthor: (id) => go(`/user/${id}`),
       openSource: (e) => {
         if (e.label.kind === "group") go(`/group/${e.label.targetId}`);
         else if (e.label.kind === "family_space") go(`/space/${e.label.targetId}`);
@@ -315,7 +318,7 @@ export function FeedScreen() {
           {rails}
         </ExpandedPanel>
       ) : null}
-      {toast ? <Toast message={feedbackCopy.reportSent} bottom={Math.max(0, REPORT_TOAST_BOTTOM - tabBarHeight)} durationMs={TOAST_MS} onHide={() => setToast(false)} /> : null}
+      {toast ? <Toast message={toast} bottom={Math.max(0, REPORT_TOAST_BOTTOM - tabBarHeight)} durationMs={TOAST_MS} onHide={() => setToast(null)} /> : null}
       {sheet ? (
         <SheetHost onDismiss={closeSheet}>
           {renderSheet()}
@@ -348,6 +351,7 @@ export function FeedScreen() {
       case "menu":
         return e.item.authorId === api.viewer.userId ? (
           <OwnPostMenuSheet
+            saved={e.item.stats?.viewerSaved}
             canCopyLink={link !== null}
             onDismiss={closeSheet}
             onSave={() => {
@@ -358,6 +362,7 @@ export function FeedScreen() {
           />
         ) : (
           <PostMenuSheet
+            saved={e.item.stats?.viewerSaved}
             variant={e.item.placement === "suggested" ? "suggested" : "standard"}
             authorName={e.authorName}
             canCopyLink={link !== null}
@@ -388,6 +393,26 @@ export function FeedScreen() {
               setSheet({ type: "report", id: e.item.id });
             }}
             onCopyLink={copyLink}
+            onBlock={() => setSheet({ type: "block", id: e.item.id })}
+          />
+        );
+      case "block":
+        return (
+          <BlockConfirmSheet
+            name={e.authorName}
+            onCancel={closeSheet}
+            onConfirm={() => {
+              const { authorId } = e.item;
+              closeSheet();
+              // Interactions stay allowed while suspended; a guard refusal still maps to the blocked sheet.
+              api.block(authorId).then(
+                () => {
+                  dispatch({ type: "removeAuthor", authorId, onlySuggested: false });
+                  setToast(profileCopy.block.toast(e.authorName));
+                },
+                (err) => void restriction.handleWriteError(err, "interaction")
+              );
+            }}
           />
         );
       case "why":
@@ -418,7 +443,7 @@ export function FeedScreen() {
               api.report(e.item.id, reportCategory, reportDetails).then(
                 () => {
                   closeSheet();
-                  setToast(true);
+                  setToast(feedbackCopy.reportSent);
                 },
                 () => undefined
               );

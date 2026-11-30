@@ -88,6 +88,8 @@ export interface ProfileHeaderProps {
   /** Own profile: edit / new post / about instead of follow / message / about. */
   own?: boolean;
   following?: boolean;
+  /** visibility-policy `canFollow` / the card's `can_follow`: when false (and not following) no follow button is offered. */
+  canFollow?: boolean;
   onToggleFollow?: () => void;
   onEdit?: () => void;
   onCompose?: () => void;
@@ -110,6 +112,7 @@ export function ProfileHeader({
   counts,
   own = false,
   following = false,
+  canFollow = true,
   onToggleFollow,
   onEdit,
   onCompose,
@@ -142,9 +145,9 @@ export function ProfileHeader({
           <>
             {following ? (
               <ProfileButton kind="secondary" icon="user-check" label={c.followingState} onPress={onToggleFollow} />
-            ) : (
+            ) : canFollow ? (
               <ProfileButton kind="primary" label={c.follow} onPress={onToggleFollow} />
-            )}
+            ) : null}
             <ProfileButton kind="disabled" narrow icon="comment" a11yLabel={c.messageA11y}>
               <SoonPill small label={soonLabel} />
             </ProfileButton>

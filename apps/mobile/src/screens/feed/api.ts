@@ -1,5 +1,6 @@
 import {
   appealClassification,
+  blockUser,
   buildViewerContext,
   fetchFeedPage,
   fetchFollowSuggestions,
@@ -52,6 +53,8 @@ export interface FeedApi {
   feedback(authorId: string, kind: SuggestionFeedbackKind): Promise<void>;
   report(postId: string, categoryIndex: number, details: string): Promise<void>;
   follow(userId: string): Promise<void>;
+  /** 07 §7.3: follows are deleted both ways by the database; the user's content disappears from every read. */
+  block(userId: string): Promise<void>;
   /** The "show only people and groups I follow" toggle (01 §7.1). */
   setFollowedOnly(on: boolean): Promise<void>;
   /** null when visibility-policy forbids an external link for this post. */
@@ -198,6 +201,7 @@ export async function createFeedApi(supabase: SupabaseClient, userId: string, li
       const { error } = await supabase.from("follows").insert({ follower_id: userId, followed_id: followedId });
       if (error && error.code !== UNIQUE_VIOLATION) throw new Error(`follow: ${error.message}`);
     },
+    block: (blockedId) => blockUser(supabase, userId, blockedId),
     setFollowedOnly: (on) => updateFilterSettings(supabase, userId, { showSuggestedPosts: !on }),
     copyLinkFor: (item) => getCopyLink(viewer, item, linkBaseUrl),
     async shareTargetFor(item) {

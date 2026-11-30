@@ -1,12 +1,7 @@
-import { ComingSoonScreen } from "@/screens/feed/ComingSoonScreen";
-import { feedScreenCopy } from "@/screens/feed/copy";
+import { MeScreen } from "@/screens/profile/MeScreen";
+import { useProfileNav } from "@/screens/profile/nav";
 
+/** The Profile tab: the personal area (05 §3). */
 export default function ProfileTab() {
-  return (
-    <ComingSoonScreen
-      title={feedScreenCopy.profileTitle}
-      heading={feedScreenCopy.profileComingSoon.title}
-      message={feedScreenCopy.profileComingSoon.message}
-    />
-  );
+  return <MeScreen nav={useProfileNav()} />;
 }

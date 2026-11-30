@@ -9,6 +9,7 @@ import {
   UploaderNotice,
   contentCopy,
   type IconName,
+  type PostCardAuthor,
 } from "@safeplace/ui";
 import { contentNoticeProps } from "@/lib/contentNotice";
 import { restrictionCopy } from "@/screens/restriction/copy";
@@ -40,12 +41,15 @@ export function FeedPost({
   actions,
   now,
   mediaHeight,
+  authorAvatar,
 }: {
   entry: FeedEntry;
   noticeDismissed: readonly string[];
   actions: FeedPostActions;
   now: number;
   mediaHeight?: number;
+  /** The author's resolved avatar where the screen knows it (a profile's own posts). */
+  authorAvatar?: Omit<PostCardAuthor, "name">;
 }) {
   const [unfolded, setUnfolded] = useState(false);
   const o: MapOptions = { now, isIcon };
@@ -91,7 +95,7 @@ export function FeedPost({
 
   return (
     <PostCard
-      post={c.data}
+      post={authorAvatar ? { ...c.data, author: { ...c.data.author, ...authorAvatar } } : c.data}
       filtered={c.filtered}
       filteredLabel={c.removed ? restrictionCopy.removedMedia.title : undefined}
       filteredHint={c.removed ? restrictionCopy.removedMedia.message : undefined}

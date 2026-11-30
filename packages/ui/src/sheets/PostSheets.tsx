@@ -41,6 +41,8 @@ export interface PostMenuSheetProps extends SheetBase {
   authorName: string;
   /** From visibility-policy `canCopyExternalLink` — the row is omitted when false. */
   canCopyLink?: boolean;
+  /** Already saved: the row reads "remove from saved" with a solid bookmark (05 §3.1.4). */
+  saved?: boolean;
   onLessLikeThis?: () => void;
   onDontSuggest?: () => void;
   onWhy?: () => void;
@@ -48,15 +50,22 @@ export interface PostMenuSheetProps extends SheetBase {
   onMuteAuthor?: () => void;
   onReport?: () => void;
   onCopyLink?: () => void;
+  /** Adds the danger "block <name>" row last (07 §7.3); omitted when not passed. */
+  onBlock?: () => void;
   /** Copy overrides (ADR 0007). */
   copy?: Partial<typeof sheetCopy.postMenu>;
 }
 
+/** The danger row that ends every menu about another user (personal-lab `blockRow`). */
+export function BlockSheetRow({ name, onPress, copy = sheetCopy.block }: { name: string; onPress?: () => void; copy?: typeof sheetCopy.block }) {
+  return <SheetRow danger icon="ban" label={copy.row(name)} hint={copy.hint} onPress={onPress} testID="sheet-block" />;
+}
+
 /**
  * The "…" menu on someone else's post. Suggested posts: less like this, don't
- * suggest the author, why, then save / report / copy link. Other posts: save,
- * mute author, report, copy link (lab `menu` caption). The standard variant
- * assembles lab strings and is not drawn in the lab.
+ * suggest the author, why, then save / report / copy link (feed lab `menu`).
+ * Other posts: save, copy link, mute author, report (personal-lab
+ * `postMenuBlock` / `savedMenu`). Block closes both when `onBlock` is given.
  */
 export function PostMenuSheet({
   variant,
@@ -70,9 +79,12 @@ export function PostMenuSheet({
   onMuteAuthor,
   onReport,
   onCopyLink,
+  onBlock,
+  saved = false,
   copy,
 }: PostMenuSheetProps) {
   const c = { ...sheetCopy.postMenu, ...copy };
+  const link = canCopyLink ? <SheetRow icon="link" label={c.copyLink} onPress={onCopyLink} /> : null;
   return (
     <BottomSheet onDismiss={onDismiss} testID="post-menu">
       {variant === "suggested" ? (
@@ -83,29 +95,34 @@ export function PostMenuSheet({
           <SheetDivider />
         </>
       ) : null}
-      <SheetRow icon="bookmark" label={c.save} onPress={onSave} />
+      <SheetRow icon="bookmark" iconFilled={saved} label={saved ? c.unsave : c.save} onPress={onSave} />
       {variant === "standard" ? (
-        <SheetRow icon="mute" label={c.mute(authorName)} hint={c.muteHint} onPress={onMuteAuthor} />
+        <>
+          {link}
+          <SheetRow icon="mute" label={c.mute(authorName)} hint={c.muteHint} onPress={onMuteAuthor} />
+        </>
       ) : null}
       <SheetRow icon="flag" label={c.report} onPress={onReport} />
-      {canCopyLink ? <SheetRow icon="link" label={c.copyLink} onPress={onCopyLink} /> : null}
+      {variant === "suggested" ? link : null}
+      {onBlock ? <BlockSheetRow name={authorName} onPress={onBlock} /> : null}
     </BottomSheet>
   );
 }
 
 export interface OwnPostMenuSheetProps extends SheetBase {
   canCopyLink?: boolean;
+  saved?: boolean;
   onSave?: () => void;
   onCopyLink?: () => void;
   copy?: Partial<typeof sheetCopy.ownPostMenu>;
 }
 
 /** Own-post menu (03 §2.1): save and copy link (public only); edit is deferred, greyed "בקרוב". No report/mute on your own post. */
-export function OwnPostMenuSheet({ canCopyLink = true, onDismiss, onSave, onCopyLink, copy }: OwnPostMenuSheetProps) {
+export function OwnPostMenuSheet({ canCopyLink = true, saved = false, onDismiss, onSave, onCopyLink, copy }: OwnPostMenuSheetProps) {
   const c = { ...sheetCopy.ownPostMenu, ...copy };
   return (
     <BottomSheet onDismiss={onDismiss} testID="own-post-menu">
-      <SheetRow icon="bookmark" label={c.save} onPress={onSave} />
+      <SheetRow icon="bookmark" iconFilled={saved} label={saved ? c.unsave : c.save} onPress={onSave} />
       {canCopyLink ? <SheetRow icon="link" label={c.copyLink} onPress={onCopyLink} /> : null}
       <SheetRow icon="comment" label={c.edit} hint={c.soon} disabled />
     </BottomSheet>

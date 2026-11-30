@@ -10,6 +10,8 @@ export interface SheetRowProps {
   hint?: string;
   /** Leading glyph in the primary colour. */
   icon?: IconName;
+  /** Solid glyph (a saved post's bookmark). */
+  iconFilled?: boolean;
   /** Leading rounded tile instead (lab `.gico`): group colour + icon, plus-menu rows. */
   tile?: { icon: IconName; background: string; color: string };
   /** Leading checkbox / radio. */
@@ -25,6 +27,8 @@ export interface SheetRowProps {
   selected?: boolean;
   /** Tighter 10px padding (report reasons). */
   dense?: boolean;
+  /** Label and glyph in the danger colour (block). */
+  danger?: boolean;
   onPress?: () => void;
   testID?: string;
 }
@@ -34,16 +38,18 @@ export function SheetRow({
   label,
   hint,
   icon,
+  iconFilled = false,
   tile,
   control,
   trailing,
   disabled = false,
   selected = false,
   dense = false,
+  danger = false,
   onPress,
   testID,
 }: SheetRowProps) {
-  const s = resolveSheetRowStyle({ disabled, selected, dense });
+  const s = resolveSheetRowStyle({ disabled, selected, dense, danger });
   const dir = useDirection();
   const box = control ? resolveSheetControlStyle(control.type, control.checked) : null;
   return (
@@ -66,7 +72,7 @@ export function SheetRow({
           <Icon name={tile.icon} size={s.tileIconSize} color={tile.color} />
         </View>
       ) : icon ? (
-        <Icon name={icon} size={s.iconSize} color={s.iconColor} />
+        <Icon name={icon} size={s.iconSize} color={s.iconColor} filled={iconFilled} />
       ) : null}
       <View style={s.text}>
         <Text style={s.label}>{label}</Text>

@@ -34,6 +34,7 @@ import type { PostBackend, PostView, ScreenData } from "./data";
 import { formatRelativeTime, mentionFor, ownMediaStrip, presentMedia } from "./model";
 import { usePostController, type DevInit } from "./usePostController";
 import { useRestriction } from "@/screens/restriction/context";
+import { BlockConfirmSheet } from "@/screens/profile/parts";
 import { restrictionCopy } from "@/screens/restriction/copy";
 
 export interface PostScreenProps {
@@ -246,6 +247,7 @@ export function PostScreen({ backend, postId, onBack, onOpenPost, renderMedia, d
         {sheet?.type === "post" ? (
           isAuthor ? (
             <OwnPostMenuSheet
+              saved={c.stats.saved}
               canCopyLink={view.copyLink !== null}
               onDismiss={() => c.setSheet(null)}
               onSave={() => {
@@ -256,6 +258,7 @@ export function PostScreen({ backend, postId, onBack, onOpenPost, renderMedia, d
             />
           ) : (
             <PostMenuSheet
+              saved={c.stats.saved}
               variant="standard"
               authorName={view.authorName}
               canCopyLink={view.copyLink !== null}
@@ -267,6 +270,7 @@ export function PostScreen({ backend, postId, onBack, onOpenPost, renderMedia, d
               onMuteAuthor={() => void c.mute(post.authorId)}
               onReport={() => c.setSheet({ type: "report", target: { type: "post", id: post.id } })}
               onCopyLink={() => void c.copyLink(view.copyLink)}
+              onBlock={() => c.setSheet({ type: "block", userId: post.authorId, name: view.authorName })}
             />
           )
         ) : null}
@@ -299,7 +303,11 @@ export function PostScreen({ backend, postId, onBack, onOpenPost, renderMedia, d
             onDismiss={() => c.setSheet(null)}
             onReport={() => c.setSheet({ type: "report", target: { type: "comment", id: commentSheet.id } })}
             onMute={() => void c.mute(commentSheet.authorId)}
+            onBlock={() => c.setSheet({ type: "block", userId: commentSheet.authorId, name: c.names[commentSheet.authorId] ?? "" })}
           />
+        ) : null}
+        {sheet?.type === "block" ? (
+          <BlockConfirmSheet name={sheet.name} onCancel={() => c.setSheet(null)} onConfirm={() => void c.block(sheet.userId, sheet.name)} />
         ) : null}
         {sheet?.type === "commentCatalog" && commentSheet ? (
           <CommentMenuCatalogSheet authorName={c.names[commentSheet.authorId] ?? ""} />
