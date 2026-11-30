@@ -451,7 +451,7 @@ function Row({ k, cls, flex, children }: { k: string; cls?: string; flex?: boole
 /** Reason, where posted, text and report: text yes, identity no (fork 10). */
 function ContextCard({ task, now }: { task: ReviewTask; now: number }) {
   const x = c.task.ctx;
-  const privateCtx = task.contextKind === "family" || task.contextKind === "message";
+  const privateCtx = task.contextKind === "family" || task.contextKind === "message" || task.commentOn === "family";
   const category = task.reportCategory ? c.category[task.reportCategory] : undefined;
   return (
     <div className="c-card" style={{ padding: "18px 20px" }}>
@@ -467,7 +467,7 @@ function ContextCard({ task, now }: { task: ReviewTask; now: number }) {
       </p>
       <div className="c-ctx">
         <Row k={x.postedIn} flex>
-          <ContextLabel kind={task.contextKind} group={task.groupName}>
+          <ContextLabel kind={task.contextKind} group={task.groupName} commentOn={task.commentOn}>
             {privateCtx && (
               <Pill color="#5A6488" bg="#E9ECF7" icon="lock">
                 {x.private}
@@ -482,7 +482,7 @@ function ContextCard({ task, now }: { task: ReviewTask; now: number }) {
           </Row>
         ) : (
           <Row k={x.text} cls="c-mute">
-            {x.noText}
+            {task.contextKind === "message" ? x.messageTextHidden : x.noText}
           </Row>
         )}
         {category && (

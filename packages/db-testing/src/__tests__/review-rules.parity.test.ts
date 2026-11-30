@@ -63,7 +63,7 @@ async function recordOf(task: string, media: string, reason: ReviewReason): Prom
   );
   const appeals = await db.raw.query<{ created_at: Date }>(`select created_at from moderation.classification_appeals where media_item_id = $1`, [media]);
   return {
-    id: task, reason, contextKind: "public", text: null, groupName: null, uploaderId: author, reporterId: null,
+    id: task, reason, contextKind: "public", text: null, groupName: null, commentOn: null, uploaderId: author, reporterId: null,
     reportCategory: null, reporterNote: null, uploaderNote: null, aiLevels: null,
     claimedBy: q.claimed_by, claimedUntil: q.claimed_until,
     priorDecisions: decisions.rows.map((d) => ({ reviewerId: d.reviewer_id, at: new Date(d.created_at) })),

@@ -111,7 +111,7 @@ describe("ladder", () => {
     [{ type: "ladder", rule_key: "severe_harassment" }, /not on the ladder track/],
     [{ type: "direct", rule_key: "physical_threat", penalty: "warning" }, /not allowed for this rule/],
     [{ type: "direct", rule_key: "minors_risk" }, /needs the authorities record/],
-    [{ type: "direct", rule_key: "minors_risk", authority: { agency: "police", reported_on: "2026-11-01" } }, /needs agency, a reference/],
+    [{ type: "direct", rule_key: "minors_risk", authority: { agency: "police", reported_on: "2026-11-01" }, confirm_name: "refused" }, /needs agency, a reference/],
     [{ type: "nope" }, /decision type/],
   ])("refuses %j", async (d, err) => {
     const u = await user("refused");
@@ -180,6 +180,20 @@ describe("permanent ban, appeal, overturn", () => {
     expect((await restriction(u)).state).toBe("none");
   });
 
+  it.each([
+    { type: "direct", rule_key: "physical_threat" },
+    { type: "direct", rule_key: "severe_harassment", penalty: "permanent_ban" },
+    { type: "direct", rule_key: "minors_risk", authority: { agency: "police", reported_on: "2026-11-01", reference: "R-1" } },
+  ])("a direct ban needs the exact name too: %j", async (d) => {
+    const u = await user("Dan Levi");
+    const c = await report(reporter, "post", await post(u));
+    for (const name of [undefined, "dan levi"]) {
+      await expect(decide(STAFF.admin, c, { ...d, confirm_name: name })).rejects.toThrow(/display name typed exactly/);
+    }
+    await decide(STAFF.admin, c, { ...d, confirm_name: "Dan Levi" });
+    expect((await profile(u)).account_status).toBe("banned");
+  });
+
   it("reduce replaces the action and keeps the strike", async () => {
     const u = await user("reduced");
     await strikes(u, 2);
@@ -209,6 +223,7 @@ describe("direct minors_risk", () => {
       type: "direct",
       rule_key: "minors_risk",
       authority: { agency: "police", reported_on: "2026-11-01", reference: "R-17" },
+      confirm_name: "minors",
     });
     expect((await profile(u)).account_status).toBe("banned");
     expect(await raw(`select post_id from moderation.legal_holds where id = any($1::uuid[])`, [out.legal_hold_ids])).toEqual([{ post_id: p }]);
@@ -256,6 +271,11 @@ describe("message context", () => {
     expect(await raw(`select reason from moderation.audit_log where action = 'case.message_context' and target_id = $1 and reason is not null`, [c])).toEqual([
       { reason: "pattern check" },
     ]);
+
+    // Unsent by its sender: the flag stays, the text never reaches an admin.
+    await raw(`update public.messages set deleted_for_everyone = true where id = $1`, [ids[18]]);
+    expect((await call(STAFF.admin, "case_message_context($1)", [c])).messages[5]).toMatchObject({ text: null, deleted_for_everyone: true });
+    expect((await call(STAFF.admin, "case_get($1)", [c])).text).toBeNull();
   });
 });
 
@@ -365,7 +385,7 @@ describe("restored media goes back to an admin (security review P4/P9)", () => {
     const u = await user("restored-ban");
     const { m, c } = await prohibited(u);
     expect(await call(STAFF.admin, "case_get($1)", [c])).toMatchObject({ prohibited: { group: "sex" }, media: [{ id: m, levels: null, removed: true }] });
-    const out = await decide(STAFF.admin, c, { type: "direct", rule_key: "physical_threat" });
+    const out = await decide(STAFF.admin, c, { type: "direct", rule_key: "physical_threat", confirm_name: "restored-ban" });
     await restore(u, m);
 
     expect((await profile(u)).account_status).toBe("banned");
@@ -484,7 +504,7 @@ describe("lab fields: names, context, numbers, notes", () => {
       source: "ai_prohibited_content",
       copies: 0,
     });
-    const out = await decide(STAFF.admin, c!.id, { type: "direct", rule_key: "physical_threat" });
+    const out = await decide(STAFF.admin, c!.id, { type: "direct", rule_key: "physical_threat", confirm_name: "verdict" });
     const ac = await appeal(u, out.action_id);
     expect((await call(STAFF.admin, "case_get($1)", [ac])).appeal).toMatchObject({ decided_by_name: "admin", requires_senior: true });
 

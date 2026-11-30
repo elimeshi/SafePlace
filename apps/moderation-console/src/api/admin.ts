@@ -203,6 +203,8 @@ export type CaseDecision =
       penalty: LadderStep;
       remove_content?: boolean;
       counts_as_strike?: boolean;
+      /** Every permanent ban needs the display name typed exactly. */
+      confirm_name?: string;
       authority?: { agency: string; reported_on: string; reference: string; note?: string };
       also_resolve?: string[];
     }

@@ -64,6 +64,7 @@ const task = (over: Partial<ReviewTask> = {}): ReviewTask => ({
   contextKind: "public",
   text: "post text",
   groupName: null,
+  commentOn: null,
   uploaderLabel: "A",
   reporterLabel: null,
   reportCategory: null,
@@ -95,6 +96,14 @@ function renderTask(over: Partial<ReviewApi> = {}) {
 const button = (label: string) => screen.findByRole("button", { name: new RegExp(label) }) as Promise<HTMLButtonElement>;
 const pick = (g: ContentGroup, n: string) =>
   fireEvent.click(within(screen.getByRole("radiogroup", { name: c.groups[g].he })).getByRole("radio", { name: n }));
+
+it.each([
+  [{ contextKind: "comment", commentOn: "followers" }, c.commentOn.followers],
+  [{ contextKind: "message", text: null }, c.task.ctx.messageTextHidden],
+] as const)("context card for %j shows %s", async (over, shown) => {
+  renderTask({ get: async () => task(over) });
+  expect(await screen.findByText(shown)).toBeTruthy();
+});
 
 it("submit stays disabled until all four groups have a level", async () => {
   renderTask();

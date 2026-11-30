@@ -81,7 +81,7 @@ const QUEUE_KEYS = keys<QueueRow>({
   claimed_by_me: true, claimed_until: true,
 });
 const TASK_KEYS = keys<ReviewTask>({
-  id: true, reason: true, contextKind: true, text: true, groupName: true, uploaderLabel: true, reporterLabel: true,
+  id: true, reason: true, contextKind: true, text: true, groupName: true, commentOn: true, uploaderLabel: true, reporterLabel: true,
   reportCategory: true, reporterNote: true, uploaderNote: true, aiLevels: true, lane: true, slaDueAt: true,
   claimedUntil: true, isAppeal: true, stuck: true, media: true, siblings: true,
 });

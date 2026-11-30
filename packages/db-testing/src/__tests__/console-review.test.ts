@@ -5,7 +5,7 @@
  * trail, and review_get parity with reviewerTaskView.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { reviewerTaskView, type AiAnswerMode, type ContextKind } from "@safeplace/visibility-policy";
+import { reviewerTaskView, type AiAnswerMode, type CommentOn, type ContextKind } from "@safeplace/visibility-policy";
 import { createTestDb, type Querier, type TestDb } from "../harness";
 import { insertPublicPost, MEDIA, seedFixtures, USER } from "../seed";
 import { STAFF, seedStaff } from "../staff-seed";
@@ -333,17 +333,31 @@ describe("review_get parity with reviewerTaskView", () => {
   });
   const firstOf = (kind: string) =>
     kind === "message" ? MSG_MEDIA : MEDIA.find((m) => m.exposure[0]!.kind === kind && m.classification === "pending_review")!;
-  const cases: [string, ContextKind, string | null, boolean][] = [
-    ["public", "public", null, false],
-    ["followers_only", "followers", null, false],
-    ["group", "group", "G", true],
-    ["family_space", "family", null, false],
-    ["message", "message", null, true], // text and reporter note withheld: the record carries them, the view and SQL do not
+  /** A media on a fresh comment (text "post") under the first post of `kind`. */
+  let comments = 0;
+  const onComment = async (kind: string) => {
+    comments += 1;
+    const [comment, mediaId] = [hx(`7d1${comments}`), hx(`7d2${comments}`)];
+    await db.raw.query(`insert into public.comments (id, post_id, author_id, text) values ($1, $2, $3, 'post')`, [comment, firstOf(kind).postId, author.id]);
+    await db.raw.query(
+      `insert into public.media_items (id, comment_id, uploader_id, storage_path, classification) values ($1, $2, $3, $4, 'pending_review')`,
+      [mediaId, comment, author.id, `media/${mediaId}`]
+    );
+    return { mediaId, postId: null, uploaderId: author.id };
+  };
+  const cases: [string, ContextKind, string | null, boolean, CommentOn | null][] = [
+    ["public", "public", null, false, null],
+    ["followers_only", "followers", null, false, null],
+    ["group", "group", "G", true, null],
+    ["family_space", "family", null, false, null],
+    ["message", "message", null, true, null], // text and reporter note withheld: the record carries them, the view and SQL do not
+    ["comment:followers_only", "comment", null, true, "followers"],
+    ["comment:family_space", "comment", null, false, "family"],
   ];
   for (const mode of ["blind", "shown"] as AiAnswerMode[]) {
-    it.each(cases)(`%s post, mode ${mode}`, async (exposure, contextKind, groupName, reported) => {
+    it.each(cases)(`%s post, mode ${mode}`, async (exposure, contextKind, groupName, reported, commentOn) => {
       await db.raw.query(`update moderation.moderation_config set ai_answer_mode = $1`, [mode]);
-      const m = firstOf(exposure);
+      const m = exposure.startsWith("comment:") ? await onComment(exposure.slice(8)) : firstOf(exposure);
       const { rows } = await db.raw.query<{ id: string }>(
         `insert into moderation.review_queue (reason, media_item_id, post_id, subject_user_id, ai_levels, reporter_id, report_category, reporter_note)
          values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
@@ -356,7 +370,7 @@ describe("review_get parity with reviewerTaskView", () => {
       const out = (await one(STAFF.reviewer, `select console.review_get($1)`, [id])) as Record<string, unknown>;
       const view = reviewerTaskView(
         {
-          id, reason: reported ? "user_report" : "ai_medium_confidence", contextKind, text: "post", groupName,
+          id, reason: reported ? "user_report" : "ai_medium_confidence", contextKind, text: "post", groupName, commentOn,
           uploaderId: m.uploaderId, reporterId: reported ? other.id : null, reportCategory: reported ? "contains_women" : null,
           reporterNote: reported ? "look" : null, uploaderNote: null, aiLevels: reported ? null : AI,
           claimedBy: STAFF.reviewer, claimedUntil: null, priorDecisions: [], appealsFiledAt: [],

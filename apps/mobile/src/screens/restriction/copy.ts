@@ -50,8 +50,8 @@ export const restrictionCopy = {
     message: "צוות Safe·Place יבדוק אותו בהקדם. ההגבלה נשארת בתוקף עד להחלטה.",
     close: "סגירה",
   },
-  /** NOT-IN-LAB: the appeal was decided and the penalty stands (one appeal per action). */
-  appealUpheld: "הערעור נבדק וההחלטה נשארה בתוקף.",
+  /** The appeal was decided and the penalty stands (one appeal per action). Eli's wording, 2026-11-30. */
+  appealUpheld: "הערעור נדחה",
   banned: {
     title: "החשבון נחסם",
     message: "החשבון שלך נחסם לצמיתות בעקבות הפרה של כללי הקהילה. הפרופיל והתוכן שלך אינם מוצגים לאחרים.",
